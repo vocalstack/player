@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bedNote, bedRetryS, followBed, originalSound, partAt, partsOf, removeBgFromQuery, removeBgOf, slotsFor, trackPlan, withRemoveBg, type BedMedia, type SepPart } from '../src/core/background.ts';
+import { bedNote, bedRetryS, followBed, hostRemovesBackground, originalSound, partAt, partsOf, removeBgFromQuery, removeBgOf, slotsFor, trackPlan, withRemoveBg, type BedMedia, type SepPart } from '../src/core/background.ts';
 
 function media(t = 0, paused = true): BedMedia & { plays: number; pauses: number } {
   const m = {
@@ -124,4 +124,23 @@ test('a line played in its original audio during a reading never doubles the bac
   assert.equal(originalSound(true, 'making'), 'source', 'speech track not ready yet (503 retryAfterS): the full original plays, with no bed under it');
   assert.equal(originalSound(true, 'unavailable'), 'source');
   assert.equal(originalSound(false, 'ready'), 'source', 'with the background kept, the original is the full source');
+});
+
+test("the host's background setting: remove only when the transcription says remove", () => {
+  assert.equal(hostRemovesBackground(undefined), false);
+  assert.equal(hostRemovesBackground(null), false);
+  assert.equal(hostRemovesBackground({}), false, 'a transcription made before the setting keeps it');
+  assert.equal(hostRemovesBackground({ backgroundSound: 'keep' }), false);
+  assert.equal(hostRemovesBackground({ backgroundSound: 'remove' }), true);
+});
+
+test("the link keeps a listener's keep over a host's Remove", () => {
+  const u = new URL('https://x.test/v/abc');
+  withRemoveBg(u, false, true);
+  assert.equal(u.searchParams.get('bg'), 'keep');
+  assert.equal(removeBgFromQuery(u.searchParams), false);
+  withRemoveBg(u, true, true);
+  assert.equal(u.searchParams.get('bg'), 'remove');
+  withRemoveBg(u, false, false);
+  assert.equal(u.searchParams.get('bg'), null, 'keep over a host that keeps needs nothing in the link');
 });

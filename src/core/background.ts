@@ -55,13 +55,19 @@ export function removeBgOf(stored: boolean | null, oldKeep: boolean | null): boo
   return oldKeep === false;
 }
 
+export function hostRemovesBackground(settings: unknown): boolean {
+  return (settings as { backgroundSound?: unknown } | null | undefined)?.backgroundSound === 'remove';
+}
+
 export function removeBgFromQuery(q: URLSearchParams): boolean {
   const v = q.get('bg');
   return v === 'off' || v === 'remove';
 }
 
-export function withRemoveBg(u: URL, removeBg: boolean): void {
-  if (removeBg) u.searchParams.set('bg', 'remove'); else u.searchParams.delete('bg');
+export function withRemoveBg(u: URL, removeBg: boolean, hostRemoves = false): void {
+  if (removeBg) u.searchParams.set('bg', 'remove');
+  else if (hostRemoves) u.searchParams.set('bg', 'keep');
+  else u.searchParams.delete('bg');
 }
 
 export function bedRetryS(status: number, body: unknown): number | null {

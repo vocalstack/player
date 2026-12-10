@@ -20,7 +20,7 @@ import { siteOf } from '../core/sites';
 import { SiteIcon } from './SiteIcon';
 import { loomSetup } from '../core/loomStream';
 import { displayName, useYtTitle } from '../data/title';
-import { bedNote, originalSound, REMOVE_BG_LABEL, removeBgFromQuery, trackPlan, useBackgroundBed, useSeparatedTrack, withRemoveBg } from '../core/background';
+import { bedNote, hostRemovesBackground, originalSound, REMOVE_BG_LABEL, removeBgFromQuery, trackPlan, useBackgroundBed, useSeparatedTrack, withRemoveBg } from '../core/background';
 import { playbackClock, useVoiceFollow } from '../core/voiceFollow';
 import { versionLine } from '../core/playerVersion';
 import { holdsClock, softWaitOf } from '../core/voiceWait';
@@ -125,7 +125,7 @@ export interface VocalStackPlayerProps {
   className?: string;
 }
 
-interface Init { lang: string | null; labels: 'on' | 'off' | null; words: 'on' | 'off' | null; cc: boolean; translateAudio: boolean; clonedVoices: boolean; removeBackground: boolean; startAt: number | null }
+interface Init { lang: string | null; labels: 'on' | 'off' | null; words: 'on' | 'off' | null; cc: boolean; translateAudio: boolean; clonedVoices: boolean; removeBackground: boolean; removeBackgroundSet: boolean; startAt: number | null }
 
 const onOffOf = (v: boolean | undefined) => (v == null ? null : v ? 'on' : 'off');
 
@@ -142,6 +142,7 @@ function initialOf(p: VocalStackPlayerProps): Init {
     translateAudio: q?.get('audio') ? q.get('audio') !== 'original' : i.translateAudio ?? true,
     clonedVoices: q?.get('voices') ? q.get('voices') !== 'stock' : (i.voices ?? 'cloned') === 'cloned',
     removeBackground: q && q.get('bg') ? removeBgFromQuery(q) : i.removeBackground ?? false,
+    removeBackgroundSet: !!(q && q.get('bg')) || i.removeBackground != null,
     startAt: Number.isFinite(t) && t > 0 ? t : p.startAt ?? null,
   };
 }
@@ -283,6 +284,12 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   useEffect(() => { if (fixed?.translateAudio !== undefined) setSpeakOn(fixed.translateAudio); }, [fixed?.translateAudio]);
   useEffect(() => { if (fixed?.voices !== undefined) setCloneOn(fixed.voices === 'cloned'); }, [fixed?.voices]);
   useEffect(() => { if (fixed?.removeBackground !== undefined) setRemoveBg(fixed.removeBackground); }, [fixed?.removeBackground]);
+  const hostBgRead = useRef(init.removeBackgroundSet);
+  useEffect(() => {
+    if (hostBgRead.current || !shared?.transcription) return;
+    hostBgRead.current = true;
+    if (hostRemovesBackground(shared.transcription.settings)) setRemoveBg(true);
+  }, [shared]);
   const ctl = { language: true, subtitles: true, audio: true, export: true, share: true, fullscreen: true, settings: true, ...(props.controls ?? {}) };
   const hearOriginal = locked && !speakOn;
   useEffect(() => {
@@ -294,9 +301,9 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
     if (ccOn) u.searchParams.delete('cc'); else u.searchParams.set('cc', 'off');
     if (speakOn) u.searchParams.delete('audio'); else u.searchParams.set('audio', 'original');
     if (cloneOn) u.searchParams.delete('voices'); else u.searchParams.set('voices', 'stock');
-    withRemoveBg(u, removeBg);
+    withRemoveBg(u, removeBg, hostRemovesBackground(shared?.transcription?.settings));
     if (u.href !== window.location.href) window.history.replaceState(window.history.state, '', u);
-  }, [askLang, labelsPref, wordsPref, ccOn, speakOn, cloneOn, removeBg]);
+  }, [askLang, labelsPref, wordsPref, ccOn, speakOn, cloneOn, removeBg, shared]);
   useEffect(() => { if (shared && !shared.allowTranslate && askLang) setTxLang(null); }, [shared, askLang]);
   const { model, loading: txLoading, error: subError, clearError, setLanguage, mergeTranslations, translating, translateFailed, shownLang } = useTranscript(transcriptionId, {
     lang: null,
