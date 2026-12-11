@@ -1073,7 +1073,7 @@ export function useTxVoice({ transcriptionId, model, rows, lenS, ended, cred, la
   const on = pickedLang != null && !whole;
   const speakable = (c: string | null | undefined) => !!c && !!langs?.voice.includes(c);
   const vLang = speakable(original ? srcLang : lang) ? (original ? srcLang : lang) : 'en';
-  const preview = useVoicePreview(vLang);
+  const preview = useVoicePreview(vLang, transcriptionId);
   const [catVer, setCatVer] = useState(0);
   const catalogue = useVoiceCatalogue(vLang, on || ended || sheet, namedCount(model) * 1000 + catVer, { id: transcriptionId ?? null, shareCode: cred.shareCode ?? null });
   const gvList = useMemo(() => (catalogue?.voices ?? []).filter((v) => allClones || !v.cloned || v.speaker != null), [catalogue, allClones]);

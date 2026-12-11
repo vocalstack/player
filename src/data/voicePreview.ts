@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { deliveryFormat } from '../core/audio';
 import { sampleDelay } from '../core/sampleDelay';
+import { previewFailure, previewPath } from '../core/voicePreviewUrl';
 import { describe, type ErrorLike } from './errors';
 import { usePlayerApi } from './context';
 
 export interface PreviewableVoice { id: string; previewUrl?: string }
 const SAMPLE_GIVE_UP_MS = 120_000;
 
-export function useVoicePreview(lang: string | null) {
+export function useVoicePreview(lang: string | null, transcriptionId?: string | null) {
   const api = usePlayerApi();
   const [armId, setArmId] = useState<string | null>(null);
   const [sampleId, setSampleId] = useState<string | null>(null);
@@ -46,9 +47,7 @@ export function useVoicePreview(lang: string | null) {
     setDlId(null);
     setError(null);
     if (!lang) return;
-    let src = v.previewUrl
-      ? `${api.origin}${v.previewUrl}`
-      : `${api.origin}/v1/voices/preview?voice=${encodeURIComponent(v.id)}&lang=${encodeURIComponent(lang)}`;
+    let src = `${api.origin}${previewPath(v, lang, transcriptionId)}`;
     if (deliveryFormat() === 'caf') src += `${src.includes('?') ? '&' : '?'}format=caf`;
     const started = Date.now();
     let attempt = 0;
@@ -81,11 +80,7 @@ export function useVoicePreview(lang: string | null) {
       if (!res.ok) {
         setDlId(null);
         const body = await res.json().catch(() => null) as { code?: string; message?: string } | null;
-        setError(body?.code === 'language_unavailable'
-          ? { message: 'No voice can speak this language yet.', status: res.status }
-          : body?.code === 'invalid_state' && body.message
-            ? { message: body.message, status: res.status }
-            : { message: `This voice could not be previewed (${res.status}).`, status: res.status });
+        setError({ message: previewFailure(res.status, body), status: res.status });
         return;
       }
       const blob = await res.blob().catch(() => null);
@@ -101,7 +96,7 @@ export function useVoicePreview(lang: string | null) {
       void a.play().then(() => { if (run.current === mine) setSampleId(v.id); }).catch(done);
     };
     void ask();
-  }, [lang, release, api]);
+  }, [lang, release, api, transcriptionId]);
 
   return { armId, sampleId, dlId, error, clearError: () => setError(null), arm, stop, reset };
 }
