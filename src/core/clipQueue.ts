@@ -552,12 +552,6 @@ export class ClipQueue {
     if (this.current !== id || !this.playing) return;
     if (step.kind === 'ready') { this.retries.set(id, (this.retries.get(id) ?? 0) + 1); this.start(id); return; }
     if (step.kind === 'drop') { this.drop(id); return; }
-    if (step.kind === 'starting') {
-      this.startingSince.set(id, step.since);
-      this.onStarting(step.since);
-      this.retryTimer = setTimeout(() => { if (this.playing && this.current === id) this.start(id); }, step.ms);
-      return;
-    }
     if (step.kind === 'gaveUp') {
       this.startingSince.delete(id);
       this.playing = false;
@@ -567,8 +561,14 @@ export class ClipQueue {
       this.onSentence(id);
       return;
     }
+    if (step.kind === 'starting') {
+      this.startingSince.set(id, step.since);
+      this.onStarting(step.since);
+    }
     this.retries.set(id, (this.retries.get(id) ?? 0) + 1);
-    this.retryTimer = setTimeout(() => { if (this.playing && this.current === id) this.start(id); }, step.ms);
+    const part = this.currentPart;
+    this.clips.get(id)?.got.delete(part);
+    this.waitFor(id, part);
   }
 
   private drop(id: number) {

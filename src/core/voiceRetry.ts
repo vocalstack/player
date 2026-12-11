@@ -10,7 +10,6 @@ export function startingRetryMs(status: number, retryAfter: string | null, body:
 }
 
 export const CLIP_RETRIES = 4;
-export const CLIP_RETRY_MS = 1200;
 export const CLIP_STARTING_MS = 300_000;
 
 export interface ClipCheck { ready: boolean; again: boolean; afterMs: number | null }
@@ -28,18 +27,19 @@ export async function checkClip(src: string): Promise<ClipCheck> {
 export type ClipStep =
   | { kind: 'ready' }
   | { kind: 'drop' }
-  | { kind: 'starting'; since: number; ms: number }
+  | { kind: 'starting'; since: number }
   | { kind: 'gaveUp' }
-  | { kind: 'retry'; ms: number };
+  | { kind: 'wait' };
 
 export function clipStep(c: ClipCheck, since: number | null | undefined, tries: number, now: number): ClipStep {
   if (c.ready) return { kind: 'ready' };
   if (!c.again) return { kind: 'drop' };
   if (c.afterMs != null) {
     const s = since ?? now;
-    return now - s < CLIP_STARTING_MS ? { kind: 'starting', since: s, ms: c.afterMs } : { kind: 'gaveUp' };
+    return now - s < CLIP_STARTING_MS ? { kind: 'starting', since: s } : { kind: 'gaveUp' };
   }
-  return { kind: 'retry', ms: CLIP_RETRY_MS * (tries + 1) };
+  void tries;
+  return { kind: 'wait' };
 }
 
 export const LIST_POLL_MS = 3_000;

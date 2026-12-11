@@ -140,50 +140,48 @@ test('on the recording clock, a seek lands in a clip at the matching point, an o
 const answer = (status: number) => ({ ready: status >= 200 && status < 300, again: status === 202 || status === 503 || status === 429, afterMs: status === 503 ? 1000 : null });
 const settleAll = () => new Promise<void>((r) => setImmediate(r));
 
-test('on the recording clock a voice clip answering 503 is a voice starting: it says so, re-asks after Retry-After until the clip arrives, then lets it play', async (t) => {
+test('on the recording clock a voice clip answering 503 is a voice starting: it says so, is asked once, and is loaded again only when the reading list changes', async (t) => {
   const { FollowRetry } = await import('../src/core/voiceFollow.ts');
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  let status = 503;
   let asked = 0;
   const reloaded: string[] = [];
   let changes = 0;
-  const r = new FollowRetry(() => { changes += 1; }, (src) => reloaded.push(src), async () => { asked += 1; return answer(status); });
+  const r = new FollowRetry(() => { changes += 1; }, (src) => reloaded.push(src), async () => { asked += 1; return answer(503); });
   r.wanted = 'v0';
   await r.errored('v0');
   assert.notEqual(r.startingAt('v0'), null, 'the page says the voice is starting');
-  assert.equal(r.busy('v0'), true, 'the clip is held, not played or dropped');
+  assert.equal(r.waiting('v0'), true, 'the clip is held, not played or dropped');
   assert.equal(r.gone('v0'), false);
   assert.ok(changes > 0);
-  const since = r.startingAt('v0');
-  t.mock.timers.tick(1000);
+  t.mock.timers.tick(60_000);
   await settleAll();
-  assert.equal(asked, 2, 're-asked after Retry-After');
-  assert.equal(r.startingAt('v0'), since, 'still starting, from the same moment');
-  status = 200;
-  t.mock.timers.tick(1000);
-  await settleAll();
-  assert.equal(asked, 3);
-  assert.equal(r.startingAt('v0'), null, 'no longer starting once the clip is there');
-  assert.equal(r.busy('v0'), false, 'the clip may play');
-  assert.deepEqual(reloaded, ['v0'], 'the failed copy is replaced by a fresh one');
+  await r.errored('v0');
+  assert.equal(asked, 1, 'never asked again on a timer, nor on the element\'s next error');
+  r.listChanged();
+  assert.deepEqual(reloaded, ['v0'], 'the reading list (200) changed: the clip is loaded once more');
+  assert.equal(r.waiting('v0'), false);
+  r.loaded('v0');
+  assert.equal(r.startingAt('v0'), null, 'no longer starting once the clip loads');
   r.dispose();
 });
 
-test('a voice that never starts gives up after five minutes and says so; playing again tries afresh', async (t) => {
+test('a voice still not there five minutes on, when the list changes, gives up and says so; playing again tries afresh', async (t) => {
   const { FollowRetry } = await import('../src/core/voiceFollow.ts');
+  const { CLIP_STARTING_MS } = await import('../src/core/voiceRetry.ts');
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const r = new FollowRetry(() => {}, () => {}, async () => answer(503));
   r.wanted = 'v0';
   await r.errored('v0');
-  for (let i = 0; i < 301 && !r.failed; i++) { t.mock.timers.tick(1000); await settleAll(); }
+  t.mock.timers.tick(CLIP_STARTING_MS + 1000);
+  r.listChanged();
+  await r.errored('v0');
   assert.equal(r.failed, true, 'the voice did not start in time');
-  assert.equal(r.startingAt('v0'), null);
   r.resume();
   assert.equal(r.failed, false);
   r.dispose();
 });
 
-test('a starting voice the reader has moved away from stops being asked for; a clip that is not there is dropped', async (t) => {
+test('a starting voice is not asked for again when the reader moves away; a clip that is not there is dropped', async (t) => {
   const { FollowRetry } = await import('../src/core/voiceFollow.ts');
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   let asked = 0;
@@ -193,23 +191,22 @@ test('a starting voice the reader has moved away from stops being asked for; a c
   r.wanted = 'v5';
   t.mock.timers.tick(1000);
   await settleAll();
-  assert.equal(asked, 1, 'not re-asked once another line is wanted');
-  assert.equal(r.startingAt('v0'), null, 'the starting card goes with it');
+  assert.equal(asked, 1, 'not re-asked');
   await r.errored('gone');
   assert.equal(r.gone('gone'), true, 'a 404 clip is treated as missing');
   r.dispose();
 });
 
 test('the clips clock and the recording clock read a clip answer the same way', async () => {
-  const { clipStep, CLIP_STARTING_MS, CLIP_RETRY_MS } = await import('../src/core/voiceRetry.ts');
+  const { clipStep, CLIP_STARTING_MS } = await import('../src/core/voiceRetry.ts');
   assert.deepEqual(clipStep(answer(200), null, 0, 5), { kind: 'ready' });
   assert.deepEqual(clipStep(answer(404), null, 0, 5), { kind: 'drop' });
-  assert.deepEqual(clipStep(answer(503), null, 0, 5), { kind: 'starting', since: 5, ms: 1000 });
+  assert.deepEqual(clipStep(answer(503), null, 0, 5), { kind: 'starting', since: 5 });
   assert.deepEqual(clipStep(answer(503), 5, 0, 5 + CLIP_STARTING_MS), { kind: 'gaveUp' });
-  assert.deepEqual(clipStep(answer(429), null, 1, 5), { kind: 'retry', ms: CLIP_RETRY_MS * 2 });
+  assert.deepEqual(clipStep(answer(429), null, 1, 5), { kind: 'wait' });
 });
 
-test('a follow retry unmounted and mounted again (React strict mode) still re-asks a starting voice', async (t) => {
+test('a follow retry unmounted and mounted again (React strict mode) still marks a starting voice', async (t) => {
   const { FollowRetry } = await import('../src/core/voiceFollow.ts');
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   let asked = 0;
@@ -219,9 +216,7 @@ test('a follow retry unmounted and mounted again (React strict mode) still re-as
   r.wanted = 'v0';
   await r.errored('v0');
   assert.notEqual(r.startingAt('v0'), null);
-  t.mock.timers.tick(1000);
-  await settleAll();
-  assert.equal(asked, 2);
+  assert.equal(asked, 1);
   r.dispose();
 });
 

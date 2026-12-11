@@ -20,7 +20,7 @@ import { siteOf } from '../core/sites';
 import { SiteIcon } from './SiteIcon';
 import { loomSetup } from '../core/loomStream';
 import { displayName, useYtTitle } from '../data/title';
-import { bedNote, hostRemovesBackground, originalSound, REMOVE_BG_LABEL, removeBgFromQuery, trackPlan, useBackgroundBed, useSeparatedTrack, withRemoveBg } from '../core/background';
+import { bedNote, hostRemovesBackground, originalSound, REMOVE_BG_LABEL, removeBgFromQuery, sealedKinds, trackPlan, useBackgroundBed, useSeparatedTrack, withRemoveBg } from '../core/background';
 import { playbackClock, useVoiceFollow } from '../core/voiceFollow';
 import { versionLine } from '../core/playerVersion';
 import { holdsClock, softWaitOf } from '../core/voiceWait';
@@ -308,9 +308,10 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
     if (u.href !== window.location.href) window.history.replaceState(window.history.state, '', u);
   }, [askLang, labelsPref, wordsPref, ccOn, speakOn, cloneOn, removeBg, shared]);
   useEffect(() => { if (shared && !shared.allowTranslate && askLang) setTxLang(null); }, [shared, askLang]);
+  const [pushedSealed, setPushedSealed] = useState<ReadonlySet<string>>(() => new Set());
   const { model, loading: txLoading, error: subError, clearError, setLanguage, mergeTranslations, translating, translateFailed, shownLang } = useTranscript(transcriptionId, {
     lang: null,
-    onFrame: (f) => { if (f.type === 'job.progress') setLive({ state: f.state, processedS: f.processedS ?? 0, totalS: f.totalS ?? null, segmentsDone: f.segmentsDone ?? 0, segmentsTotal: f.segmentsTotal ?? null, pct: f.pct ?? 0, error: f.error ?? null }); },
+    onFrame: (f) => { if (f.type === 'recording.media' && f.state === 'sealed' && typeof f.kind === 'string') setPushedSealed((s) => (s.has(f.kind) ? s : new Set(s).add(f.kind))); if (f.type === 'job.progress') setLive({ state: f.state, processedS: f.processedS ?? 0, totalS: f.totalS ?? null, segmentsDone: f.segmentsDone ?? 0, segmentsTotal: f.segmentsTotal ?? null, pct: f.pct ?? 0, error: f.error ?? null }); },
   });
   const rows = useMemo(() => toRows(model), [model]);
   const known = progressOf(shared?.job ?? null);
@@ -561,8 +562,9 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   const originalRow = voice.on && (timeline ? follow.original : !!player.original);
   const plan = trackPlan(removeBg, voice.on, originalRow);
   const bedUrl = locked && trackPlan(removeBg, voice.on).bed && canDownload && !!transcriptionId && (!running || !!audioUrl) ? backgroundAudioUrl(api.origin, transcriptionId, api.cred) : null;
-  const bed = useBackgroundBed(bedUrl, { t: pictureT(player, rows), playing: plan.bed && player.playing && !voiceHolds && !(player.timed && !!player.preparing), muted: player.muted });
-  const speechTrack = useSeparatedTrack(speechUrl, { t: pictureT(player, rows), playing: plan.speech && (!voice.on || timeline) && player.playing, muted: player.muted });
+  const trackSealed = sealedKinds((txn as { media?: { kind?: unknown; state?: unknown }[] | null } | null)?.media, pushedSealed);
+  const bed = useBackgroundBed(bedUrl, { t: pictureT(player, rows), playing: plan.bed && player.playing && !voiceHolds && !(player.timed && !!player.preparing), muted: player.muted }, trackSealed ? trackSealed.has('background') : undefined);
+  const speechTrack = useSeparatedTrack(speechUrl, { t: pictureT(player, rows), playing: plan.speech && (!voice.on || timeline) && player.playing, muted: player.muted }, trackSealed ? trackSealed.has('speech') : undefined);
   useEffect(() => { setSpeechState(speechTrack.state); }, [speechTrack.state]);
   const speechOver = !voice.on && speechTrack.on;
   const srcMuted = voice.on && timeline ? !follow.original || (removeBg && speechTrack.on) : speechOver;

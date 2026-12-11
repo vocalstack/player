@@ -134,6 +134,7 @@ export class FollowRetry {
   private gen = 0;
   private busySrc = new Set<string>();
   private goneSrc = new Set<string>();
+  private waitingSrc = new Set<string>();
   private tries = new Map<string, number>();
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private alive = true;
@@ -151,7 +152,7 @@ export class FollowRetry {
   startingAt(src: string): number | null { return this.since != null && this.startingSrc === src ? this.since : null; }
 
   async errored(src: string): Promise<void> {
-    if (this.busySrc.has(src) || this.goneSrc.has(src)) return;
+    if (this.busySrc.has(src) || this.goneSrc.has(src) || this.waitingSrc.has(src)) return;
     const tries = this.tries.get(src) ?? 0;
     if (tries >= CLIP_RETRIES && this.startingSrc !== src) { this.goneSrc.add(src); this.changed(); return; }
     this.busySrc.add(src);
@@ -171,18 +172,21 @@ export class FollowRetry {
     if (step.kind === 'starting') {
       this.since = step.since;
       this.startingSrc = src;
-      this.changed();
-      this.later(step.ms, () => {
-        this.busySrc.delete(src);
-        if (this.wanted === src) { void this.errored(src); return; }
-        if (this.startingSrc === src) { this.since = null; this.startingSrc = null; }
-        this.again(src);
-        this.changed();
-      });
-      return;
     }
     this.tries.set(src, tries + 1);
-    this.later(step.ms, () => { this.busySrc.delete(src); this.again(src); this.changed(); });
+    this.busySrc.delete(src);
+    this.waitingSrc.add(src);
+    this.changed();
+  }
+
+  waiting(src: string): boolean { return this.waitingSrc.has(src); }
+
+  listChanged() {
+    if (!this.waitingSrc.size) return;
+    const was = [...this.waitingSrc];
+    this.waitingSrc.clear();
+    for (const src of was) this.again(src);
+    this.changed();
   }
 
   loaded(src: string) {
@@ -202,6 +206,7 @@ export class FollowRetry {
     this.timers.clear();
     this.busySrc.clear();
     this.goneSrc.clear();
+    this.waitingSrc.clear();
     this.tries.clear();
     this.since = null;
     this.startingSrc = null;
@@ -274,6 +279,8 @@ export function useVoiceFollow(o: { on: boolean; lines: readonly FollowLine[]; c
   const stopCurrent = () => { cur.current?.el.pause(); cur.current = null; };
   useEffect(() => { retry.revive(); return () => { retry.dispose(); preRef.current?.clear(); for (const a of cache.current.values()) giveVoiceAudio(a); cache.current.clear(); cur.current = null; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (o.playing) retry.resume(); }, [o.playing]); // eslint-disable-line react-hooks/exhaustive-deps
+  const listed = o.clips.map((c) => `${c.sentenceId}:${c.src}:${c.durationS ?? ''}`).join('|');
+  useEffect(() => { retry.listChanged(); }, [listed]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const idle: FollowState = { missing: null, sid: null, original: false, starting: null, failed: false };
     if (!o.on) { stopCurrent(); retry.reset(); pre.want([]); setState((s) => (s.missing == null && s.sid == null && !s.original && s.starting == null && !s.failed ? s : idle)); return; }
@@ -291,7 +298,7 @@ export function useVoiceFollow(o: { on: boolean; lines: readonly FollowLine[]; c
       if (a.error) {
         blocked = true;
         if (o.playing) void retry.errored(want.src);
-      } else if (retry.busy(want.src)) blocked = true;
+      } else if (retry.busy(want.src) || retry.waiting(want.src)) blocked = true;
       else if (a.readyState >= 2) retry.loaded(want.src);
       if (retry.startingAt(want.src) != null) blocked = true;
     }

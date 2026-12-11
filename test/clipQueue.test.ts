@@ -136,8 +136,9 @@ test('a line that finished being made while it was retried is read, not dropped'
   assert.equal(q.current, 1);
 });
 
-test('a line still being made is waited for, not dropped', async () => {
-  g.fetch = async () => ({ ok: false, status: 503, headers: new Headers(), json: async () => ({ code: 'engine_unavailable', retryable: true }) });
+test('a line still being made is waited for, not dropped, and never asked again: the reading list seeding it starts it', async () => {
+  let asks = 0;
+  g.fetch = async () => { asks += 1; return { ok: false, status: 503, headers: new Headers(), json: async () => ({ code: 'engine_unavailable', retryable: true }) }; };
   const q = queue(() => 0);
   let starting: number | null = null;
   q.onStarting = (since) => { starting = since; };
@@ -147,8 +148,12 @@ test('a line still being made is waited for, not dropped', async () => {
   await settle();
   assert.deepEqual(played, []);
   assert.notEqual(starting, null, 'the page says the voice is starting');
-  assert.equal(q.has(1), true);
   mock.timers.tick(3000);
+  await settle();
+  assert.deepEqual(played, [], 'no retry of the address that answered 503');
+  assert.equal(asks, 1);
+  q.add(clip(1));
+  await settle();
   assert.deepEqual(played, ['c1']);
 });
 

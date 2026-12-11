@@ -143,7 +143,7 @@ function release(a: HTMLAudioElement | null): void {
   a.load();
 }
 
-export function useSeparatedTrack(url: string | null, want: Want): Separated {
+export function useSeparatedTrack(url: string | null, want: Want, sealed?: boolean): Separated {
   const [state, setState] = useState<BedState>('off');
   const [parts, setParts] = useState<SepPart[]>([]);
   const [on, setOn] = useState(false);
@@ -156,8 +156,8 @@ export function useSeparatedTrack(url: string | null, want: Want): Separated {
     setOn(false);
     if (!url) { setState('off'); return; }
     let stop = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     setState('making');
+    if (sealed === false) return () => { stop = true; };
     const check = () => {
       probe(url).then((r) => {
         if (stop) return;
@@ -173,13 +173,11 @@ export function useSeparatedTrack(url: string | null, want: Want): Separated {
         }
         if (r.retryS == null) { setState('unavailable'); setParts([]); return; }
         setParts((old) => (old.length === r.parts.length && old.every((p, i) => p.startS === r.parts[i].startS) ? old : r.parts));
-        timer = setTimeout(check, r.retryS * 1000);
-      }).catch(() => { if (!stop) timer = setTimeout(check, 5000); });
+      }).catch(() => {});
     };
     check();
     return () => {
       stop = true;
-      if (timer) clearTimeout(timer);
       release(full.current);
       full.current = null;
       release(els.current[0]);
@@ -187,7 +185,7 @@ export function useSeparatedTrack(url: string | null, want: Want): Separated {
       els.current = [null, null];
       held.current = [NaN, NaN];
     };
-  }, [url]);
+  }, [url, sealed]);
   useEffect(() => {
     const pauseParts = () => { for (const a of els.current) if (a && !a.paused) a.pause(); };
     if (state === 'ready' && full.current) {
@@ -216,6 +214,13 @@ export function useSeparatedTrack(url: string | null, want: Want): Separated {
   return { state, on, untilS: state === 'ready' ? Infinity : parts.length ? parts[parts.length - 1].endS : 0 };
 }
 
-export function useBackgroundBed(url: string | null, want: Want): BedState {
-  return useSeparatedTrack(url, want).state;
+export function useBackgroundBed(url: string | null, want: Want, sealed?: boolean): BedState {
+  return useSeparatedTrack(url, want, sealed).state;
+}
+
+export function sealedKinds(media: readonly { kind?: unknown; state?: unknown }[] | null | undefined, pushed: ReadonlySet<string>): ReadonlySet<string> | null {
+  if (!media && !pushed.size) return null;
+  const out = new Set(pushed);
+  for (const m of media ?? []) if (m.state === 'sealed' && typeof m.kind === 'string') out.add(m.kind);
+  return out;
 }

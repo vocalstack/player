@@ -144,3 +144,12 @@ test("the link keeps a listener's keep over a host's Remove", () => {
   withRemoveBg(u, false, false);
   assert.equal(u.searchParams.get('bg'), null, 'keep over a host that keeps needs nothing in the link');
 });
+
+test('the tracks known sealed come from the transcription and its pushes; with neither the player asks once', async () => {
+  const { sealedKinds } = await import('../src/core/background.ts');
+  assert.equal(sealedKinds(undefined, new Set()), null, 'nothing known: ask the server once');
+  const s = sealedKinds([{ kind: 'delivery', state: 'sealed' }, { kind: 'background', state: 'uploading' }], new Set(['speech']));
+  assert.equal(s?.has('delivery'), true);
+  assert.equal(s?.has('background'), false, 'not sealed yet: not asked for');
+  assert.equal(s?.has('speech'), true, 'a recording.media push counts');
+});

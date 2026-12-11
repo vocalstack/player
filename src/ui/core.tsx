@@ -506,7 +506,6 @@ export function useYtLead(rows: Row[], lenS: number | null, offsetS: number, edg
 }
 
 const MEDIA_RETRIES = 4;
-const MEDIA_RETRY_MS = 3000;
 
 export function useTxPlayer(url: string | null, available: boolean, rows: Row[], lenS: number | null, offsetS = 0, edgeS: number | null = null): TxPlayer {
   const audio = useRef<HTMLMediaElement | null>(null);
@@ -546,10 +545,9 @@ export function useTxPlayer(url: string | null, available: boolean, rows: Row[],
         const next = afterMediaError({ probe, code: err?.code ?? 0, recent: recentRetries(retries.current, Date.now()), max: MEDIA_RETRIES });
         if (next === 'reload') { retried(); ctl.reload(); return; }
         if (next === 'later') {
-          const n = retried();
+          retried();
           ctl.forget();
-          window.clearTimeout(later.current);
-          later.current = window.setTimeout(() => ctl.reload(), MEDIA_RETRY_MS * n);
+          setError({ message: probe.why?.message ?? fallback });
           return;
         }
         if (!probe.why) reportMediaError(err, mediaKindOf(u));
