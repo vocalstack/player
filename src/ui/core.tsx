@@ -1295,7 +1295,7 @@ export function useTxVoice({ transcriptionId, model, rows, lenS, ended, cred, la
     hasClone,
     clips: arch.clips,
     coming: arch.coming,
-    failed: !!failed,
+    failed: failed ?? null,
     wordTimes: arch.track?.wordTimes,
     setNear: arch.setNear,
     closePicker: () => { if (pickerMine) closePicker(); },

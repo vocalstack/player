@@ -48,3 +48,23 @@ export const LIST_POLL_MAX_MS = 15_000;
 export function listPollMs(quiet: number): number {
   return Math.min(LIST_POLL_MAX_MS, LIST_POLL_MS * 2 ** Math.max(0, Math.min(quiet, 10)));
 }
+
+export const KICK_GRACE_MS = 15_000;
+
+export function readingInProgress(o: { state: string | null | undefined; asking: boolean; kickedAgoMs: number | null }): boolean {
+  if (o.state === 'queued' || o.state === 'running') return true;
+  if (o.state === 'failed' || o.state === 'sealed') return false;
+  return o.asking || (o.kickedAgoMs != null && o.kickedAgoMs >= 0 && o.kickedAgoMs < KICK_GRACE_MS);
+}
+
+export function comingLines(missing: readonly number[], inProgress: boolean): ReadonlySet<number> {
+  return inProgress ? new Set(missing) : new Set();
+}
+
+export function kickRefused(status: number): boolean {
+  return status >= 400 && status < 500;
+}
+
+export function keepsPolling(o: { inProgress: boolean; sinceChangeMs: number }): boolean {
+  return o.inProgress || o.sinceChangeMs <= 10 * 60_000;
+}

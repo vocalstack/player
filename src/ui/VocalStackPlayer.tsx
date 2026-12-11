@@ -24,6 +24,7 @@ import { bedNote, hostRemovesBackground, originalSound, REMOVE_BG_LABEL, removeB
 import { playbackClock, useVoiceFollow } from '../core/voiceFollow';
 import { versionLine } from '../core/playerVersion';
 import { holdsClock, softWaitOf } from '../core/voiceWait';
+import { primeAudio } from '../core/primeAudio';
 import { useMediaKeys } from '../core/mediaKeys';
 import { clock, dayLabel, durationLabel, lengthLabel } from '../core/format';
 import { describe, useLanguages, useTranscript, type ErrorLike } from '../data/transcript';
@@ -578,13 +579,14 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
     if (noSpeech && playAsked) { armedEarly.current = true; return; }
     if (!noSpeech && armedEarly.current) { armedEarly.current = false; if (playAsked && !player.playing) player.toggle(); }
   }, [noSpeech, playAsked]); // eslint-disable-line react-hooks/exhaustive-deps
-  const playWaiting = speechLate && !playBusy && (noSpeech ? playAsked : player.playing || startHold || playAsked);
+  const playWaiting = speechLate && !voice.failed && !playBusy && (noSpeech ? playAsked : player.playing || startHold || playAsked);
   const [playPopOff, setPlayPopOff] = useState(false);
   useEffect(() => { if (!playWaiting) setPlayPopOff(false); }, [playWaiting]);
   const pressPlay = () => {
     if (noSpeech) { setPlayAsked((a) => !a); autoplayDone.current = true; wantPlay.current = !playAsked; return; }
     if (startHold) { setStartHold(false); wantPlay.current = false; return; }
-    if (clockHeld && !player.playing) { setStartHold(true); setPlayAsked(true); toLive(); autoplayDone.current = true; wantPlay.current = true; return; }
+    if (clockHeld && !player.playing) primeAudio();
+    if (clockHeld && !player.playing && videoLed) { setStartHold(true); setPlayAsked(true); toLive(); autoplayDone.current = true; wantPlay.current = true; return; }
     setPlayAsked(!player.playing);
     toLive(); autoplayDone.current = true; wantPlay.current = !player.playing; player.toggle();
   };
@@ -841,7 +843,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
       sub={ccOn && subRow ? { who: subLook ? speakerLabel(model, subRow.speaker) : null, color: subLook ? subLook.fg ?? `var(--lane-${subLook.lane})` : '#fff', words: subWords, cursor: spokenWordOf(subBy, player.idx, subLine) } : null}
       chip={chipFor(desk ? glassChip : { ...glassChip, width: 64, padding: '0 6px' }, desk ? undefined : 'sm')} transport={transport}
       picker={voice.sheets} sheet={locked ? settingsSheet : null} voices={null} voicesBtn={locked ? null : voicesBtn} sheetOpen={voice.sheetsOpen || settings} onShare={locked && ctl.share ? shareHere : undefined} onSettings={locked && ctl.settings ? () => { voice.closePicker(); setSettings((v) => !v); } : undefined} compact={!!props.compact} paused={{ title: name, summary: sharedSummary.state === 'ready' ? sharedSummary.summary ?? null : null, share: ctl.share && (props.shareUrl || !props.onShare) ? { url: shareAtUrl, at: player.t } : null }}
-      copied={failedTx ? <div className="gfull__toast gfull__toast--warn" role="status"><Icon d={D.warn} size={13} sw={1.9} />This video couldn't be transcribed</div> : linkCopied ? <div className="gfull__toast" aria-live="polite"><Icon d={D.check} size={13} sw={2} />Link copied</div> : soundTip ? <div className="gfull__toast gfull__soundtip" aria-live="polite"><Icon d={D.volumeOff} size={14} sw={1.8} />Tap for sound</div> : softNote && hushed !== hushKey ? <div className="gfull__toast gfull__toast--x" role="status" aria-live="polite"><Spinner size={13} color="#eef0f8" track="rgba(255,255,255,.25)" />{softNote}{hushBtn}</div> : (voiceLate || voice.on && (timeline ? follow.missing != null : player.silent)) && hushed !== hushKey && !playWaiting ? <div className="gfull__toast gfull__toast--x" role="status" aria-live="polite"><Spinner size={13} color="#eef0f8" track="rgba(255,255,255,.25)" />{`${waitLangName || 'Translated'} voice is still being prepared · playing with subtitles`}{hushBtn}</div> : null} onTouch={() => { browserFull(true); soundOn(); }} onClose={locked ? undefined : () => { browserFull(false); setFull(false); }} />
+      copied={failedTx ? <div className="gfull__toast gfull__toast--warn" role="status"><Icon d={D.warn} size={13} sw={1.9} />This video couldn't be transcribed</div> : linkCopied ? <div className="gfull__toast" aria-live="polite"><Icon d={D.check} size={13} sw={2} />Link copied</div> : soundTip ? <div className="gfull__toast gfull__soundtip" aria-live="polite"><Icon d={D.volumeOff} size={14} sw={1.8} />Tap for sound</div> : softNote && hushed !== hushKey ? <div className="gfull__toast gfull__toast--x" role="status" aria-live="polite"><Spinner size={13} color="#eef0f8" track="rgba(255,255,255,.25)" />{softNote}{hushBtn}</div> : (voiceLate || voice.on && (timeline ? follow.missing != null : player.silent)) && hushed !== hushKey && !playWaiting ? <div className="gfull__toast gfull__toast--x" role="status" aria-live="polite"><Spinner size={13} color="#eef0f8" track="rgba(255,255,255,.25)" />{voice.on && voice.failed ? `${waitLangName || 'Translated'} speech could not be prepared: ${voice.failed} · playing with subtitles` : `${waitLangName || 'Translated'} voice is still being prepared · playing with subtitles`}{hushBtn}</div> : null} onTouch={() => { browserFull(true); soundOn(); }} onClose={locked ? undefined : () => { browserFull(false); setFull(false); }} />
   );
   useEffect(() => { if (!locked && full && !watching) { browserFull(false); setFull(false); } }, [locked, full, watching]);
   const progressBox = running && !txLive && (

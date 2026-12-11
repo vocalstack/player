@@ -7,7 +7,7 @@ import { D, EqBars, Icon, PauseGlyph, PlayGlyph, Spinner } from '../ds/Icons';
 import { clock } from '../core/format';
 import { confClass, fixedSlots, lane, speakerInitial, speakerNumber, speakerLabel, speakerLook, speakerName, type Lane, type Model, type Row, type Word } from '../core/transcript';
 import { audioClipUrl, type MediaCred } from '../core/audio';
-import { listPollMs } from '../core/voiceRetry';
+import { comingLines, keepsPolling, KICK_GRACE_MS, kickRefused, listPollMs, readingInProgress } from '../core/voiceRetry';
 import { archiveClips, missingClips, readCursor, readTokens, trackFor, type ReadPos, type VoiceTrackRow } from '../core/voiceplayer';
 import { TX_FORMATS } from '../data/tx';
 import { ExportStudio, choiceFor, kindFor, readExportPrefs, tabOf, type ExportChoice, type ExportKind, type ExportSpeakersOpt, type ExportTab, type ExportTextKind } from './ExportStudio';
@@ -798,9 +798,9 @@ export function useArchiveVoice({ transcriptionId, lang, ended, cred, pickedVoic
   sentenceIds?: number[];
 }) {
   const api = usePlayerApi();
-  const { data: fetched, reload } = useAsync(async () => {
+  const { data: fetched, reload, error: listError } = useAsync(async () => {
     if (!transcriptionId || !lang) return null;
-    const got = (await api.client.transcriptions.voice(transcriptionId, lang, api.readAs).catch(() => [])) as unknown as VoiceTrackRow[];
+    const got = (await api.client.transcriptions.voice(transcriptionId, lang, api.readAs)) as unknown as VoiceTrackRow[];
     const v = { transcriptionId, lang, rows: got.filter((x) => x.lang === lang) };
     rememberVoiceList(v);
     return v;
@@ -844,13 +844,17 @@ export function useArchiveVoice({ transcriptionId, lang, ended, cred, pickedVoic
     setRenderError(null);
   }, [transcriptionId, lang]);
   const rendering = (!!track && (track.state === 'queued' || track.state === 'running')) || asking === renderKey;
-  const failed = track?.state === 'failed' ? track.error || 'the render failed' : renderError;
+  const [kick, setKick] = useState<{ key: string; at: number; error: string | null } | null>(null);
+  const kickHere = kick && kick.key === renderKey ? kick : null;
+  const failed = track?.state === 'failed' ? track.error || 'the render failed' : renderError ?? kickHere?.error ?? null;
   const sentenceKey = sentenceIds?.join(',') ?? '';
   const [near, setNear] = useState<number | null>(null);
   const made = useMemo(() => new Set(track?.clips ?? []), [track]);
   const original = track?.original;
   const missing = useMemo(() => (ended && sentenceKey ? missingClips(sentenceKey.split(',').map(Number), made, original) : []), [ended, sentenceKey, made, original]);
   const kicked = useRef<{ key: string; near: number; at: number } | null>(null);
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
   useEffect(() => {
     if (!ended || !transcriptionId || !lang || !missing.length) return;
     const at = near ?? missing[0];
@@ -859,27 +863,42 @@ export function useArchiveVoice({ transcriptionId, lang, ended, cred, pickedVoic
     const prev = kicked.current;
     if (prev && prev.key === key && Math.abs(prev.near - target) < 12 && Date.now() - prev.at < 60_000) return;
     kicked.current = { key, near: target, at: Date.now() };
+    setKick({ key, at: Date.now(), error: null });
     const body: { langs: string[]; near: number; voices?: 'synthetic'; consent?: boolean } = synthetic ? { langs: [lang], near: target, voices: 'synthetic' } : { langs: [lang], near: target, consent };
     void apiFetch(api, `/v1/transcriptions/${transcriptionId}/voice`, { method: 'POST', body })
-      .then((r) => { if (!r.ok) kicked.current = null; })
+      .then(async (r) => {
+        if (r.ok) { reloadRef.current(); return; }
+        if (!kickRefused(r.status)) { kicked.current = null; return; }
+        const e = await r.json().catch(() => null);
+        const error = (e?.message as string) || 'This voice could not be prepared.';
+        setKick((k) => (k && k.key === key ? { ...k, error } : k));
+      })
       .catch(() => { kicked.current = null; });
   }, [ended, transcriptionId, lang, renderVoiceId, near, missing, api, consent, synthetic]);
+  const [graceN, setGraceN] = useState(0);
+  const kickedAgo = kickHere && !kickHere.error ? Date.now() - kickHere.at : null;
+  useEffect(() => {
+    if (kickedAgo == null || kickedAgo >= KICK_GRACE_MS) return;
+    const t = setTimeout(() => setGraceN((n) => n + 1), KICK_GRACE_MS - kickedAgo + 50);
+    return () => clearTimeout(t);
+  }, [kickHere?.at, kickHere?.error, graceN]); // eslint-disable-line react-hooks/exhaustive-deps
+  const inProgress = readingInProgress({ state: track?.state, asking: asking === renderKey, kickedAgoMs: kickedAgo });
   const missingNow = missing.length > 0;
   const lastCount = useRef({ n: -1, at: 0, quiet: 0 });
-  const reloadRef = useRef(reload);
-  reloadRef.current = reload;
+  const inProgressRef = useRef(inProgress);
+  inProgressRef.current = inProgress;
   useEffect(() => { lastCount.current = { n: lastCount.current.n, at: Date.now(), quiet: 0 }; }, [near]);
   useEffect(() => {
     if (!missingNow) return;
     const n = made.size;
     if (n !== lastCount.current.n) lastCount.current = { n, at: Date.now(), quiet: 0 };
     const t = setTimeout(() => {
-      if (Date.now() - lastCount.current.at > 10 * 60_000) return;
+      if (!keepsPolling({ inProgress: inProgressRef.current, sinceChangeMs: Date.now() - lastCount.current.at })) return;
       lastCount.current.quiet += 1;
       reloadRef.current();
     }, listPollMs(lastCount.current.quiet));
     return () => clearTimeout(t);
-  }, [missingNow, made, near]);
+  }, [missingNow, made, near, listError, inProgress]);
   const clips = useMemo(() => {
     if (!transcriptionId) return [];
     const ids = sentenceKey ? sentenceKey.split(',').map(Number).filter((id) => !ended || made.has(id)) : undefined;
@@ -888,7 +907,7 @@ export function useArchiveVoice({ transcriptionId, lang, ended, cred, pickedVoic
       : null);
     return archiveClips(row, transcriptionId, api.origin, cred, ids);
   }, [track, transcriptionId, api, cred, sentenceKey, lang, pickedVoice, ended, made]);
-  const coming = useMemo(() => new Set(missing), [missing]);
+  const coming = useMemo(() => comingLines(missing, inProgress), [missing, inProgress]);
   return { listed, rows, track, renderVoiceId, rendering, failed, clips, requestRender, forget, reload, setNear, missing: missing.length, coming, original: original ?? null };
 }
 
