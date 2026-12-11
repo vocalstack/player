@@ -470,7 +470,7 @@ export function useYtLead(rows: Row[], lenS: number | null, offsetS: number, edg
   const chosen = useRef(false);
   const blocked = () => stateRef.current === 2 && wantPlay.current && !mutedRef.current && !edgeWaitRef.current && !held.current;
   const soundUp = () => { setMute(false); if (soundOff.current) return; setTimeout(() => { if (blocked()) { setMute(true); send('playVideo'); } }, 900); };
-  const setVideoSound = (on: boolean) => { if (soundOff.current === !on) return; soundOff.current = !on; applyMute(); };
+  const setVideoSound = (on: boolean) => { if (soundOff.current === !on) return; soundOff.current = !on; applyMute(); if (on && !mutedRef.current && stateRef.current === 1) setTimeout(() => { if (blocked()) { setMute(true); send('playVideo'); } }, 900); };
   const autoplay = async () => {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const until = async (ok: () => boolean, ms: number) => { for (let i = 0; i < ms / 250 && !ok(); i++) await wait(250); return ok(); };

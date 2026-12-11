@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CLIP_RETRIES, checkClip, clipStep, type ClipCheck } from './voiceRetry';
 import { ClipPrefetch } from './clipPrefetch';
+import { giveVoiceAudio, takeVoiceAudio } from './primeAudio';
 
 export interface FollowWord { start: number; end: number; text?: string }
 export interface FollowLine { sid: number; start: number; end: number; words?: readonly FollowWord[] }
@@ -250,7 +251,7 @@ export function useVoiceFollow(o: { on: boolean; lines: readonly FollowLine[]; c
     retryRef.current = new FollowRetry(bump, (src) => {
       preRef.current?.forget(src);
       const a = cache.current.get(src);
-      if (a) { a.pause(); a.removeAttribute('src'); cache.current.delete(src); }
+      if (a) { giveVoiceAudio(a); cache.current.delete(src); }
       if (cur.current?.src === src) cur.current = null;
     });
   }
@@ -258,7 +259,7 @@ export function useVoiceFollow(o: { on: boolean; lines: readonly FollowLine[]; c
   const el = (src: string) => {
     let a = cache.current.get(src);
     if (!a) {
-      const made = new Audio();
+      const made = takeVoiceAudio();
       made.preload = 'auto';
       if (made.dataset) made.dataset.vsVoice = '1';
       made.onerror = bump;
@@ -271,7 +272,7 @@ export function useVoiceFollow(o: { on: boolean; lines: readonly FollowLine[]; c
     return a;
   };
   const stopCurrent = () => { cur.current?.el.pause(); cur.current = null; };
-  useEffect(() => { retry.revive(); return () => { retry.dispose(); preRef.current?.clear(); for (const a of cache.current.values()) { a.pause(); a.removeAttribute('src'); } cache.current.clear(); cur.current = null; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { retry.revive(); return () => { retry.dispose(); preRef.current?.clear(); for (const a of cache.current.values()) giveVoiceAudio(a); cache.current.clear(); cur.current = null; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (o.playing) retry.resume(); }, [o.playing]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const idle: FollowState = { missing: null, sid: null, original: false, starting: null, failed: false };
@@ -304,7 +305,7 @@ export function useVoiceFollow(o: { on: boolean; lines: readonly FollowLine[]; c
     setState((s) => (s.missing === missing && s.sid === sid && s.original === original && s.starting === starting && s.failed === failed ? s : { missing, sid, original, starting, failed }));
     const c = cur.current;
     if (c) keep.add(c.src);
-    for (const [src, a] of cache.current) if (!keep.has(src) && (!c || c.el !== a)) { a.pause(); cache.current.delete(src); }
+    for (const [src, a] of cache.current) if (!keep.has(src) && (!c || c.el !== a)) { giveVoiceAudio(a); cache.current.delete(src); }
     if (!o.playing) { if (c && playsOut({ playing: o.playing, atEnd: !!o.atEnd, speaking: !c.el.paused && !c.el.ended })) return; c?.el.pause(); return; }
     if (want.kind !== 'play') {
       const stillSpeaking = c && !c.el.paused && !c.el.ended && Math.abs(o.t - c.last) <= FOLLOW_JUMP_S;
