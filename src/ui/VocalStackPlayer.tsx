@@ -26,6 +26,7 @@ import { versionLine } from '../core/playerVersion';
 import { holdsClock, softWaitOf } from '../core/voiceWait';
 import { primeAudio } from '../core/primeAudio';
 import { useMediaKeys } from '../core/mediaKeys';
+import { stepTime, useArrowNav } from '../core/arrowKeys';
 import { clock, dayLabel, durationLabel, lengthLabel } from '../core/format';
 import { describe, useLanguages, useTranscript, type ErrorLike } from '../data/transcript';
 import { strings } from '../data/i18n';
@@ -123,6 +124,7 @@ export interface VocalStackPlayerProps {
   onError?: (e: ErrorLike) => void;
   onPlayback?: (s: PlaybackState) => void;
   compact?: boolean;
+  arrowKeys?: boolean;
   className?: string;
 }
 
@@ -591,6 +593,15 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
     toLive(); autoplayDone.current = true; wantPlay.current = !player.playing; player.toggle();
   };
   const transport: PlayerTransport = { prevOn: player.idx > 0, nextOn: player.idx < rows.length - 1, onPrev: player.prev, onNext: player.next, playing: player.playing || startHold, playable, playTitle: voice.playTitle ?? (player.playing || startHold ? 'Pause' : 'Play'), onPlay: pressPlay, busy: playBusy, wait: playWaiting ? { lang: waitLangName || meta.label || null, open: !playPopOff, onDismiss: () => setPlayPopOff(true) } : null };
+  useArrowNav(props.arrowKeys ?? (props.layout ?? 'embed') === 'page', (act, pace, now) => {
+    if (act === 'prev') { if (!transport.prevOn) return false; transport.onPrev(); return true; }
+    if (act === 'next') { if (!transport.nextOn) return false; transport.onNext(); return true; }
+    if (voice.relang || !(player.dur > 0)) return false;
+    const to = stepTime(pace.from('t', now, player.t), player.dur, act, { live: pos.atEdge });
+    if (to == null) return false;
+    pos.onSeek(pace.aim('t', to, now) / player.dur);
+    return true;
+  });
   useMediaKeys(playable && listening ? { playing: player.playing || startHold, toggle: () => { if (startHold) { setStartHold(false); wantPlay.current = false; return; } toLive(); autoplayDone.current = true; wantPlay.current = !player.playing; player.toggle(); }, next: player.next, prev: player.prev } : null, pageTitle);
   const glassChip: React.CSSProperties = { background: 'transparent', color: '#eef0f8', width: 74, justifyContent: 'center', boxSizing: 'border-box' };
   const chipFor = (style: React.CSSProperties, size?: 'sm') => !meta.can || !ctl.language ? null : locked

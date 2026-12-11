@@ -37,6 +37,7 @@ export function Video() {
 | `token` | | A browser token (or a function returning one) for a private transcription. Never pass an API key to a browser. |
 | `mode` | `'video'` | `'video'` for the full player, `'transcript'` for the reading view with a player. |
 | `layout` | `'embed'` | `'embed'` sizes to its container (16:9 for video). `'page'` fills the page. |
+| `arrowKeys` | `true` with `layout: 'page'` | Arrow keys move the player: Up and Down go to the previous and next line, Left and Right go back and forward 5 seconds (Right does nothing at live). Never while typing in a field or with a dialog or menu open. |
 | `settings` | | Settings you control. Changing a value updates the player. See below. |
 | `initial` | | The same settings, applied once at the start. The viewer can change them afterwards. |
 | `onSettingsChange` | | Called with all the settings whenever the viewer changes one. |
