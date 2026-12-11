@@ -218,9 +218,8 @@ export function useBackgroundBed(url: string | null, want: Want, sealed?: boolea
   return useSeparatedTrack(url, want, sealed).state;
 }
 
-export function sealedKinds(media: readonly { kind?: unknown; state?: unknown }[] | null | undefined, pushed: ReadonlySet<string>): ReadonlySet<string> | null {
-  if (!media && !pushed.size) return null;
-  const out = new Set(pushed);
-  for (const m of media ?? []) if (m.state === 'sealed' && typeof m.kind === 'string') out.add(m.kind);
-  return out;
+export function trackSealed(media: readonly { kind?: unknown; state?: unknown }[] | null | undefined, pushed: ReadonlySet<string>, kind: string): boolean | undefined {
+  if (pushed.has(kind)) return true;
+  if (!media) return undefined;
+  return media.some((m) => m.kind === kind && m.state === 'sealed');
 }

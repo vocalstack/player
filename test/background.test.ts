@@ -145,11 +145,12 @@ test("the link keeps a listener's keep over a host's Remove", () => {
   assert.equal(u.searchParams.get('bg'), null, 'keep over a host that keeps needs nothing in the link');
 });
 
-test('the tracks known sealed come from the transcription and its pushes; with neither the player asks once', async () => {
-  const { sealedKinds } = await import('../src/core/background.ts');
-  assert.equal(sealedKinds(undefined, new Set()), null, 'nothing known: ask the server once');
-  const s = sealedKinds([{ kind: 'delivery', state: 'sealed' }, { kind: 'background', state: 'uploading' }], new Set(['speech']));
-  assert.equal(s?.has('delivery'), true);
-  assert.equal(s?.has('background'), false, 'not sealed yet: not asked for');
-  assert.equal(s?.has('speech'), true, 'a recording.media push counts');
+test('whether a track is sealed comes from the transcription and its pushes; with neither the player asks once', async () => {
+  const { trackSealed } = await import('../src/core/background.ts');
+  assert.equal(trackSealed(undefined, new Set(), 'background'), undefined, 'nothing known: ask the server once');
+  assert.equal(trackSealed(undefined, new Set(['delivery']), 'background'), undefined, "another track's push says nothing about the background");
+  assert.equal(trackSealed(undefined, new Set(['background']), 'background'), true, 'its own push does');
+  const media = [{ kind: 'delivery', state: 'sealed' }, { kind: 'background', state: 'uploading' }];
+  assert.equal(trackSealed(media, new Set(), 'background'), false, 'listed but not sealed yet: not asked for');
+  assert.equal(trackSealed(media, new Set(), 'delivery'), true);
 });

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CLIP_RETRIES, checkClip, clipStep, type ClipCheck } from './voiceRetry';
+import { CLIP_RETRIES, CLIP_STARTING_MS, checkClip, clipStep, type ClipCheck } from './voiceRetry';
 import { ClipPrefetch } from './clipPrefetch';
 import { giveVoiceAudio, takeVoiceAudio } from './primeAudio';
 
@@ -135,6 +135,7 @@ export class FollowRetry {
   private busySrc = new Set<string>();
   private goneSrc = new Set<string>();
   private waitingSrc = new Set<string>();
+  private askedAgain = new Set<string>();
   private tries = new Map<string, number>();
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private alive = true;
@@ -169,13 +170,31 @@ export class FollowRetry {
     }
     if (step.kind === 'drop') { this.busySrc.delete(src); this.goneSrc.add(src); this.changed(); return; }
     if (step.kind === 'gaveUp') { this.busySrc.delete(src); this.since = null; this.startingSrc = null; this.failed = true; this.changed(); return; }
-    if (step.kind === 'starting') {
-      this.since = step.since;
-      this.startingSrc = src;
-    }
     this.tries.set(src, tries + 1);
     this.busySrc.delete(src);
     this.waitingSrc.add(src);
+    if (step.kind === 'starting') {
+      const first = this.startingSrc !== src;
+      this.since = step.since;
+      this.startingSrc = src;
+      if (first) this.later(Math.max(0, CLIP_STARTING_MS - (Date.now() - step.since)), () => {
+        if (this.startingSrc !== src) return;
+        this.since = null;
+        this.startingSrc = null;
+        this.waitingSrc.delete(src);
+        this.goneSrc.add(src);
+        this.failed = true;
+        this.changed();
+      });
+      if (!this.askedAgain.has(src)) {
+        this.askedAgain.add(src);
+        this.later(step.ms, () => {
+          if (!this.waitingSrc.delete(src)) return;
+          this.again(src);
+          this.changed();
+        });
+      }
+    }
     this.changed();
   }
 
@@ -197,7 +216,12 @@ export class FollowRetry {
     this.changed();
   }
 
-  resume() { if (this.failed) { this.failed = false; this.changed(); } }
+  resume() {
+    const was = [...this.waitingSrc];
+    this.waitingSrc.clear();
+    for (const src of was) this.again(src);
+    if (this.failed || was.length) { this.failed = false; this.changed(); }
+  }
 
   reset() {
     this.gen += 1;
@@ -207,6 +231,7 @@ export class FollowRetry {
     this.busySrc.clear();
     this.goneSrc.clear();
     this.waitingSrc.clear();
+    this.askedAgain.clear();
     this.tries.clear();
     this.since = null;
     this.startingSrc = null;
@@ -298,7 +323,7 @@ export function useVoiceFollow(o: { on: boolean; lines: readonly FollowLine[]; c
       if (a.error) {
         blocked = true;
         if (o.playing) void retry.errored(want.src);
-      } else if (retry.busy(want.src) || retry.waiting(want.src)) blocked = true;
+      } else if (retry.busy(want.src)) blocked = true;
       else if (a.readyState >= 2) retry.loaded(want.src);
       if (retry.startingAt(want.src) != null) blocked = true;
     }

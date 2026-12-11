@@ -84,6 +84,7 @@ export function useTranscript(transcriptionId: string | null, opts: { lang?: str
           bump();
           setLoadedFor(transcriptionId);
           announceState();
+          for (const kind of (sub as { sealed?: unknown }).sealed as string[] | undefined ?? []) if (typeof kind === 'string') optsRef.current.onFrame?.({ type: 'recording.media', transcriptionId, kind, state: 'sealed' });
           for await (const ev of sub) {
             if (!alive) break;
             if (ev.type === 'snapshot') { modelRef.current = fromSnapshot(ev.snapshot, ev.reason === 'gap' ? modelRef.current : empty()); bump(); announceState(); }
@@ -115,7 +116,7 @@ export function useTranscript(transcriptionId: string | null, opts: { lang?: str
           setConnected(false);
         }
         const st = modelRef.current.state;
-        if (!alive || st === 'ended' || st === 'finalized' || st === 'processing') return;
+        if (!alive || st === 'finalized') return;
         attempt += 1;
         await sleep(Math.min(15000, 1000 * 2 ** Math.min(attempt, 4)));
       }

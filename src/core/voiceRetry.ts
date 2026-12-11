@@ -27,7 +27,7 @@ export async function checkClip(src: string): Promise<ClipCheck> {
 export type ClipStep =
   | { kind: 'ready' }
   | { kind: 'drop' }
-  | { kind: 'starting'; since: number }
+  | { kind: 'starting'; since: number; ms: number }
   | { kind: 'gaveUp' }
   | { kind: 'wait' };
 
@@ -36,7 +36,7 @@ export function clipStep(c: ClipCheck, since: number | null | undefined, tries: 
   if (!c.again) return { kind: 'drop' };
   if (c.afterMs != null) {
     const s = since ?? now;
-    return now - s < CLIP_STARTING_MS ? { kind: 'starting', since: s } : { kind: 'gaveUp' };
+    return now - s < CLIP_STARTING_MS ? { kind: 'starting', since: s, ms: c.afterMs } : { kind: 'gaveUp' };
   }
   void tries;
   return { kind: 'wait' };

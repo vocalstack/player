@@ -27,6 +27,10 @@ export class VoiceNotStarted extends Error {
   constructor() { super('The voice did not start in time.'); this.name = 'VoiceNotStarted'; }
 }
 
+function clipSig(c: VoiceClip): string {
+  return `${c.src}|${c.durationS ?? ''}|${c.generation ?? ''}`;
+}
+
 export class ClipQueue {
   private el: HTMLMediaElement | null = null;
   private clips = new Map<number, { total: number; got: Map<number, VoiceClip> }>();
@@ -113,10 +117,16 @@ export class ClipQueue {
   private startingSince = new Map<number, number>();
   private retries = new Map<number, number>();
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private cleared = new Map<string, { clip: VoiceClip; sig: string }>();
+  private askedAgain = new Set<string>();
 
   add(clip: VoiceClip) {
     if (!this.speakable(clip.sentenceId)) return;
     const c: VoiceClip = { ...clip, part: Math.max(0, clip.part || 0), parts: Math.max(1, clip.parts || 1) };
+    const key = `${c.sentenceId}:${c.part}`;
+    const was = this.cleared.get(key);
+    if (was && was.sig === clipSig(c)) return;
+    this.cleared.delete(key);
     let line = this.clips.get(c.sentenceId);
     if (!line) {
       line = { total: Math.max(1, c.parts), got: new Map() };
@@ -331,6 +341,9 @@ export class ClipQueue {
   }
 
   play(sentenceId: number | null) {
+    const cleared = [...this.cleared.values()];
+    this.cleared.clear();
+    for (const x of cleared) this.add(x.clip);
     this.clearRest();
     this.lastDone = null;
     this.playing = true;
@@ -561,14 +574,27 @@ export class ClipQueue {
       this.onSentence(id);
       return;
     }
+    this.retries.set(id, (this.retries.get(id) ?? 0) + 1);
+    const part = this.currentPart;
+    const key = `${id}:${part}`;
+    const held = this.clips.get(id)?.got.get(part);
+    this.clips.get(id)?.got.delete(part);
+    if (held) this.cleared.set(key, { clip: held, sig: clipSig(held) });
+    this.waitFor(id, part);
     if (step.kind === 'starting') {
       this.startingSince.set(id, step.since);
       this.onStarting(step.since);
+      if (held && !this.askedAgain.has(key)) {
+        this.askedAgain.add(key);
+        this.retryTimer = setTimeout(() => {
+          this.retryTimer = null;
+          const back = this.cleared.get(key);
+          if (!back || !this.playing) return;
+          this.cleared.delete(key);
+          this.add(back.clip);
+        }, step.ms);
+      }
     }
-    this.retries.set(id, (this.retries.get(id) ?? 0) + 1);
-    const part = this.currentPart;
-    this.clips.get(id)?.got.delete(part);
-    this.waitFor(id, part);
   }
 
   private drop(id: number) {

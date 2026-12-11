@@ -136,7 +136,7 @@ test('a line that finished being made while it was retried is read, not dropped'
   assert.equal(q.current, 1);
 });
 
-test('a line still being made is waited for, not dropped, and never asked again: the reading list seeding it starts it', async () => {
+test('a listed line answering a busy 503 is loaded once more at Retry-After and plays', async () => {
   let asks = 0;
   g.fetch = async () => { asks += 1; return { ok: false, status: 503, headers: new Headers(), json: async () => ({ code: 'engine_unavailable', retryable: true }) }; };
   const q = queue(() => 0);
@@ -150,11 +150,24 @@ test('a line still being made is waited for, not dropped, and never asked again:
   assert.notEqual(starting, null, 'the page says the voice is starting');
   mock.timers.tick(3000);
   await settle();
-  assert.deepEqual(played, [], 'no retry of the address that answered 503');
+  assert.deepEqual(played, ['c1'], 'loaded once more at the time the server named');
   assert.equal(asks, 1);
-  q.add(clip(1));
+});
+
+test('a line that answered 503 is not loaded again by every reading-list poll that lists it unchanged; a changed listing or Play loads it', async () => {
+  let asks = 0;
+  g.fetch = async () => { asks += 1; return { ok: false, status: 503, headers: new Headers(), json: async () => ({}) }; };
+  const q = queue(() => 0);
+  failNext = 1;
+  q.play(1);
   await settle();
-  assert.deepEqual(played, ['c1']);
+  await settle();
+  for (let i = 0; i < 4; i++) { mock.timers.tick(3000); q.add(clip(1)); q.add(clip(2)); await settle(); }
+  assert.equal(asks, 1, 'the same listing does not reload the address');
+  assert.deepEqual(played, []);
+  q.add({ ...clip(1), src: 'c1b' });
+  await settle();
+  assert.deepEqual(played, ['c1b'], 'a changed listing for the line loads it');
 });
 
 function fetchedClips() {
