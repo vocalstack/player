@@ -43,3 +43,12 @@ test('on the recording clock a line whose voice is still being made holds the cl
   assert.equal(holdsClock({ ...dash, coming: true }), true, 'the clock waits for the clip on its way, as clips read back to back did');
   assert.equal(holdsClock({ ...dash, coming: false }), false, 'a line with no clip coming plays on in silence');
 });
+
+test('a video with a picked voice is held while the line under it is still being read, and plays on once it is there or the language is the original', async () => {
+  const { holdsClock } = await import('../src/core/voiceWait.ts');
+  const video = { timeline: true, videoLed: true, voiceOn: true, starting: null, wait: null, relang: false };
+  assert.equal(holdsClock({ ...video, coming: true }), true, 'the picture waits for the voice rather than playing silently with subtitles');
+  assert.equal(holdsClock({ ...video, coming: false }), false, 'the clip is there: voice and picture play together');
+  assert.equal(holdsClock({ ...video, voiceOn: false, coming: true }), false, 'back to the original language plays at once');
+  assert.equal(holdsClock({ ...video, wait: 'translating' }), false, 'a translation on its way still plays the video under a note');
+});

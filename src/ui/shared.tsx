@@ -7,6 +7,7 @@ import { D, EqBars, Icon, PauseGlyph, PlayGlyph, Spinner } from '../ds/Icons';
 import { clock } from '../core/format';
 import { confClass, fixedSlots, lane, speakerInitial, speakerNumber, speakerLabel, speakerLook, speakerName, type Lane, type Model, type Row, type Word } from '../core/transcript';
 import { audioClipUrl, type MediaCred } from '../core/audio';
+import { listPollMs } from '../core/voiceRetry';
 import { archiveClips, missingClips, readCursor, readTokens, trackFor, type ReadPos, type VoiceTrackRow } from '../core/voiceplayer';
 import { TX_FORMATS } from '../data/tx';
 import { ExportStudio, choiceFor, kindFor, readExportPrefs, tabOf, type ExportChoice, type ExportKind, type ExportSpeakersOpt, type ExportTab, type ExportTextKind } from './ExportStudio';
@@ -864,17 +865,21 @@ export function useArchiveVoice({ transcriptionId, lang, ended, cred, pickedVoic
       .catch(() => { kicked.current = null; });
   }, [ended, transcriptionId, lang, renderVoiceId, near, missing, api, consent, synthetic]);
   const missingNow = missing.length > 0;
-  const lastCount = useRef({ n: -1, at: 0 });
+  const lastCount = useRef({ n: -1, at: 0, quiet: 0 });
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+  useEffect(() => { lastCount.current = { n: lastCount.current.n, at: Date.now(), quiet: 0 }; }, [near]);
   useEffect(() => {
     if (!missingNow) return;
-    const t = setInterval(() => {
-      const n = made.size;
-      if (n !== lastCount.current.n) lastCount.current = { n, at: Date.now() };
+    const n = made.size;
+    if (n !== lastCount.current.n) lastCount.current = { n, at: Date.now(), quiet: 0 };
+    const t = setTimeout(() => {
       if (Date.now() - lastCount.current.at > 10 * 60_000) return;
-      reload();
-    }, 3000);
-    return () => clearInterval(t);
-  }, [missingNow, reload, made]);
+      lastCount.current.quiet += 1;
+      reloadRef.current();
+    }, listPollMs(lastCount.current.quiet));
+    return () => clearTimeout(t);
+  }, [missingNow, made, near]);
   const clips = useMemo(() => {
     if (!transcriptionId) return [];
     const ids = sentenceKey ? sentenceKey.split(',').map(Number).filter((id) => !ended || made.has(id)) : undefined;

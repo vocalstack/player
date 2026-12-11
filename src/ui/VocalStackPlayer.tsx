@@ -482,7 +482,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
     autoplayed.current = true;
     wantPlay.current = true;
     toLive();
-    const tryPlay = (n: number) => { if (playerRef.current.playing || autoplayDone.current) return; playerRef.current.toggle(); if (n > 0) setTimeout(() => tryPlay(n - 1), 1500); };
+    const tryPlay = (n: number) => { if (playerRef.current.playing || autoplayDone.current) return; if (heldRef.current) { setStartHold(true); return; } playerRef.current.toggle(); if (n > 0) setTimeout(() => tryPlay(n - 1), 1500); };
     const muted = () => { if (!playerRef.current.muted) playerRef.current.toggleMute(); setSoundTip(true); tryPlay(3); };
     const p = playerRef.current;
     const allowed = typeof navigator !== 'undefined' && !!(navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive;
@@ -540,7 +540,10 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   const waitLangName = askLang ? (langs?.languages.find((l) => l.code === askLang)?.name ?? meta.label) : '';
   const waitState = full ? playerWaitOf({ lang: askLang, langName: waitLangName, translating: translating && !!askLang, translateFailed, voiceFailed, relang: voice.relang, starting: voice.on ? (timeline ? follow.starting : player.starting) : null, slowLine, lineSince }) : null;
   const softWait = softWaitOf({ videoLed, wait: waitState?.kind, relang: voice.relang });
-  const clockHeld = holdsClock({ timeline, videoLed, voiceOn: voice.on, starting: follow.starting, wait: waitState?.kind, relang: voice.relang });
+  const voiceComing = timeline && voice.on && !!askLang && !voice.relang && !voiceFailed && !voice.failed && follow.missing != null && voice.coming.has(follow.missing);
+  const clockHeld = holdsClock({ timeline, videoLed, voiceOn: voice.on, starting: follow.starting, wait: waitState?.kind, relang: voice.relang, coming: voiceComing });
+  const heldRef = useRef(false);
+  heldRef.current = clockHeld;
   useEffect(() => {
     if (clockHeld) { if (player.playing) { setStartHold(true); player.pause(); } return; }
     if (!startHold) return;
@@ -581,6 +584,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   const pressPlay = () => {
     if (noSpeech) { setPlayAsked((a) => !a); autoplayDone.current = true; wantPlay.current = !playAsked; return; }
     if (startHold) { setStartHold(false); wantPlay.current = false; return; }
+    if (clockHeld && !player.playing) { setStartHold(true); setPlayAsked(true); toLive(); autoplayDone.current = true; wantPlay.current = true; return; }
     setPlayAsked(!player.playing);
     toLive(); autoplayDone.current = true; wantPlay.current = !player.playing; player.toggle();
   };
@@ -590,7 +594,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   const chipFor = (style: React.CSSProperties, size?: 'sm') => !meta.can || !ctl.language ? null : locked
     ? <button type="button" className="gfull__btn" title={langBusy ? `Language: ${meta.label ?? meta.code}, still being prepared` : `Language: ${meta.label ?? meta.code}`} aria-label={`Language: ${meta.label ?? meta.code}`} aria-busy={langBusy || undefined} onClick={() => { setSettings(false); meta.onClick(); }} style={{ position: 'relative' }}><span style={{ fontSize: size === 'sm' ? 17 : 21, lineHeight: 1 }}>{meta.flag}</span>{langBusy && <span style={{ position: 'absolute', right: 2, bottom: 2, display: 'flex', borderRadius: 999, background: 'rgba(5,6,21,.7)', padding: 1 }}><Spinner size={11} color="#eef0f8" track="rgba(255,255,255,.25)" /></span>}</button>
     : <LanguageChip flag={meta.flag} code={meta.code} label={meta.label} bordered={false} size={size} onClick={meta.onClick} style={style} />;
-  const voicesBtn = { on: false, title: 'Speakers', onClick: () => {}, busy: voice.voiceWaiting || voiceHolds };
+  const voicesBtn = { on: false, title: 'Speakers', onClick: () => {}, busy: voice.voiceWaiting || voiceHolds || (startHold && voiceComing) };
   const [posterGone, setPosterGone] = useState(false);
   const [autoWait, setAutoWait] = useState(true);
   useEffect(() => { if (!autoWait) return; const id = setTimeout(() => setAutoWait(false), 12_000); return () => clearTimeout(id); }, [autoWait]);

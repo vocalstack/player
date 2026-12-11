@@ -41,3 +41,10 @@ export function clipStep(c: ClipCheck, since: number | null | undefined, tries: 
   }
   return { kind: 'retry', ms: CLIP_RETRY_MS * (tries + 1) };
 }
+
+export const LIST_POLL_MS = 3_000;
+export const LIST_POLL_MAX_MS = 15_000;
+
+export function listPollMs(quiet: number): number {
+  return Math.min(LIST_POLL_MAX_MS, LIST_POLL_MS * 2 ** Math.max(0, Math.min(quiet, 10)));
+}

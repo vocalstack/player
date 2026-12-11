@@ -16,6 +16,8 @@ export function softWaitOf(o: { videoLed: boolean; wait: WaitKind | null | undef
 }
 
 export function holdsClock(o: { timeline: boolean; videoLed: boolean; voiceOn: boolean; starting: number | null; wait: WaitKind | null | undefined; relang: boolean; coming?: boolean }): boolean {
-  if (!o.timeline || o.videoLed || !o.voiceOn) return false;
-  return o.starting != null || !!o.coming || o.wait === 'translating' || (o.wait === 'voice' && o.relang);
+  if (!o.timeline || !o.voiceOn) return false;
+  if (o.coming) return true;
+  if (o.videoLed) return false;
+  return o.starting != null || o.wait === 'translating' || (o.wait === 'voice' && o.relang);
 }

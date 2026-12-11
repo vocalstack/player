@@ -1104,10 +1104,10 @@ export function useTxVoice({ transcriptionId, model, rows, lenS, ended, cred, la
   const gvPicked = gvList.find((v) => v.id === arch.track?.voice) ?? gvList.find((v) => v.default) ?? gvList[0] ?? null;
 
   useEffect(() => {
-    if (!arch.rendering) return;
+    if (!arch.rendering || arch.missing > 0) return;
     const id = setInterval(arch.reload, 4000);
     return () => clearInterval(id);
-  }, [arch.rendering, arch.reload]);
+  }, [arch.rendering, arch.missing > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const clipKey = `${transcriptionId ?? ''}|${lang ?? ''}|${castKeyStr ?? arch.track?.voiceKey ?? 'default'}`;
   const vq = useTxVoicePlayer(arch.clips, rows, lenS, clipKey, spkMute, arch.track?.wordTimes, timed, arch.coming, origAudio);
@@ -1294,6 +1294,8 @@ export function useTxVoice({ transcriptionId, model, rows, lenS, ended, cred, la
     requestTrack: () => arch.requestRender(castKeyStr, stockCast),
     hasClone,
     clips: arch.clips,
+    coming: arch.coming,
+    failed: !!failed,
     wordTimes: arch.track?.wordTimes,
     setNear: arch.setNear,
     closePicker: () => { if (pickerMine) closePicker(); },

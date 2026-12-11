@@ -21,3 +21,13 @@ test('anything else is not a voice starting', () => {
   assert.equal(startingRetryMs(429, '3', { retryable: true }), null);
   assert.equal(startingRetryMs(404, null, null), null);
 });
+
+test('the reading list is asked again sooner after a change and backs off while nothing new is made', async () => {
+  const { listPollMs, LIST_POLL_MS, LIST_POLL_MAX_MS } = await import('../src/core/voiceRetry.ts');
+  assert.equal(listPollMs(0), LIST_POLL_MS);
+  assert.equal(listPollMs(1), 6_000);
+  assert.equal(listPollMs(2), 12_000);
+  assert.equal(listPollMs(3), LIST_POLL_MAX_MS);
+  assert.equal(listPollMs(500), LIST_POLL_MAX_MS);
+  assert.equal(listPollMs(-1), LIST_POLL_MS);
+});
