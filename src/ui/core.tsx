@@ -4,6 +4,7 @@ import { LanguageChip, Sheet, Switch } from '../ds/Controls';
 import { D, Icon, PlayGlyph, Spinner } from '../ds/Icons';
 import { pickerLanguages, useRecentLangs } from '../data/prefs';
 import { useVoicePreview } from '../data/voicePreview';
+import type { CloneReady } from '../core/previewWait';
 import { useLanguageList } from '../ds/LanguagePicker';
 import { MEDIA_RETRY_WINDOW_MS, afterMediaError, applySound, deliveryAudioUrl, mediaErrorText, mediaKindOf, probeAudio, recentRetries, reportMediaError, type MediaCred } from '../core/audio';
 import { clock } from '../core/format';
@@ -1029,7 +1030,8 @@ export function VoiceCloningMark() {
   return <span title="A voice is being cloned" aria-label="A voice is being cloned" style={{ position: 'absolute', top: -4, right: -4, width: 17, height: 17, borderRadius: '50%', background: 'var(--vs-surface-raised, #1b1e2e)', boxShadow: '0 0 0 2px var(--vs-surface, #12141f)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Spinner size={11} color="var(--brand)" track="var(--fill-12)" sw={1.6} /></span>;
 }
 
-export function useTxVoice({ transcriptionId, model, rows, lenS, ended, cred, langs, srcLang, canTranslate, pickedLang, setPickedLang, side, hearOriginal = false, timed = false, stockVoices = false, stickyPicker = false, pickerBusy = null, consent = true, cloneIfOffered = false, originalSrc, originalOffset = 0, kept = null, hostVoices = false, allClones = false }: {
+export function useTxVoice({ transcriptionId, model, rows, lenS, ended, cred, langs, srcLang, canTranslate, pickedLang, setPickedLang, side, hearOriginal = false, timed = false, stockVoices = false, stickyPicker = false, pickerBusy = null, consent = true, cloneIfOffered = false, originalSrc, originalOffset = 0, kept = null, hostVoices = false, allClones = false, cloneReady = null }: {
+  cloneReady?: CloneReady | null;
   kept?: KeptView | null;
   hostVoices?: boolean;
   allClones?: boolean;
@@ -1071,7 +1073,7 @@ export function useTxVoice({ transcriptionId, model, rows, lenS, ended, cred, la
   const on = pickedLang != null && !whole;
   const speakable = (c: string | null | undefined) => !!c && !!langs?.voice.includes(c);
   const vLang = speakable(original ? srcLang : lang) ? (original ? srcLang : lang) : 'en';
-  const preview = useVoicePreview(vLang, transcriptionId);
+  const preview = useVoicePreview(vLang, transcriptionId, cloneReady);
   const [catVer, setCatVer] = useState(0);
   const catalogue = useVoiceCatalogue(vLang, on || ended || sheet, namedCount(model) * 1000 + catVer, { id: transcriptionId ?? null, shareCode: cred.shareCode ?? null });
   const gvList = useMemo(() => (catalogue?.voices ?? []).filter((v) => allClones || !v.cloned || v.speaker != null), [catalogue, allClones]);
