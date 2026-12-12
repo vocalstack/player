@@ -632,6 +632,8 @@
 .lbar__chip.is-on{box-shadow:0 0 0 1.5px var(--brand)}
 .lbar__flag{display:flex;font-size:19px;line-height:1}
 .lbar__mode{height:52px;padding:0 12px 0 16px;border-radius:26px;background:none}
+[data-mode="read"]>.lbar__row .lbar__cap,[data-mode="read"]>.lbar__row .lbar__mode{height:44px}
+[data-mode="read"]>.lbar__row .lbar__mode{padding:0 14px}
 .lbar__ch{color:var(--ink-62);transition:transform .2s var(--vs-ease)}
 .lbar__mode[aria-expanded="true"] .lbar__ch{transform:rotate(180deg)}
 .lbar__main{flex:none;display:flex;align-items:center;justify-content:center;width:52px;height:52px;padding:0;border:0;border-radius:26px;background:var(--brand);color:var(--brand-ink)}

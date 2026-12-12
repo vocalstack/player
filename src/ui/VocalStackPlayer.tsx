@@ -628,7 +628,6 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
         ...(ytId ? [{ mode: 'watch' as const, label: t.watch, note: voice.on && askLang ? `Video, ${soundNote.charAt(0).toLowerCase()}${soundNote.slice(1)}` : 'Video, original sound' }] : []),
       ]}
       onMode={pickView}
-      start={ytId && (withPicture || videoLed) ? 'watch' : 'listen'}
       lang={meta.can ? { flag: meta.flag, code: meta.code, label: meta.label, active: meta.active, onClick: meta.onClick } : null}
       play={{ playing: transport.playing, busy: playBusy || startWant, disabled: !playable && !startWant, onPlay: () => { if (startWant) { setStartWant(false); return; } pressPlay(); } }}
       steps={{ prevOn: transport.prevOn, nextOn: transport.nextOn, onPrev: player.prev, onNext: player.next }}
@@ -914,7 +913,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
     </div>
   );
   const gonePanel = gone && <div className="hint" style={{ padding: '30px 20px', textAlign: 'center', fontSize: 13 }}>This link is no longer shared. Ask the person who sent it for a new one.</div>;
-  const lines = <TxLines tapUnclear={listening} tap={listening} model={model} rows={rows} player={listening ? shown : { ...shown, playRow: player.seekRow }} tail={tail} tailFg={tailFg} loading={txLoading} running={running} desk={desk} feedRef={feedRef} listener showLabels={labelsOn} find={findQ} findOpen={!desk && find} lang={feedLang} warm={warm} onVisible={onVisible} wordHl={wordsOn} />;
+  const lines = <TxLines tapUnclear={listening} tap={listening} model={model} rows={rows} player={listening ? shown : { ...shown, engaged: false, playRow: player.seekRow }} tail={tail} tailFg={tailFg} loading={txLoading} running={running} desk={desk} feedRef={feedRef} listener showLabels={labelsOn} find={findQ} findOpen={!desk && find} lang={feedLang} warm={warm} onVisible={onVisible} wordHl={wordsOn} />;
   const toast = <Toast error={error ?? subError ?? (voiceFailed && full ? null : player.error) ?? voice.error} onClose={() => { setError(null); clearError(); player.clearError(); voice.clearError(); }} />;
   const langInfo = langCode ? langs?.languages.find((l) => l.code === langCode) : null;
   const langLine = langCode ? `${langInfo?.flag ? `${langInfo.flag} ` : ''}${langInfo?.name ?? langCode.toUpperCase()}` : null;

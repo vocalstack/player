@@ -16,7 +16,6 @@ export interface ListenBarProps {
   mode: ListenMode;
   modes: ListenModeOption[];
   onMode: (m: ListenMode) => void;
-  start: 'listen' | 'watch';
   lang?: { flag: ReactNode; code: string; label?: string | null; active?: boolean; onClick: () => void } | null;
   play: { playing: boolean; busy?: boolean; disabled?: boolean; label?: string; onPlay: () => void };
   steps: { prevOn: boolean; nextOn: boolean; onPrev: () => void; onNext: () => void };
@@ -90,7 +89,6 @@ export function ListenBar(p: ListenBarProps) {
   const menu = useRef<HTMLDivElement>(null);
   const reading = p.mode === 'read';
   const cur = p.modes.find((m) => m.mode === p.mode) ?? p.modes[0];
-  const go = p.modes.find((m) => m.mode === p.start) ?? p.modes.find((m) => m.mode !== 'read');
   const shut = (back: boolean) => { setOpen(false); if (back) chip.current?.focus({ preventScroll: true }); };
 
   useEffect(() => {
@@ -149,9 +147,11 @@ export function ListenBar(p: ListenBarProps) {
             <span>{cur.label}</span>
             <Icon d={D.chevronUp} size={13} sw={2.2} className="lbar__ch" />
           </button>
-          <button type="button" className="lbar__main" aria-label={reading && go ? (go.off ? go.note : go.label) : playLabel} aria-busy={(!reading && p.play.busy) || undefined} disabled={reading ? !go || go.off : p.play.disabled} onClick={() => { if (!reading) { p.play.onPlay(); return; } setOpen(false); if (go) p.onMode(go.mode); }}>
-            {!reading && p.play.busy ? <span className="lbar__spin" aria-hidden="true" /> : !reading && p.play.playing ? <PauseGlyph size={24} /> : <PlayGlyph size={24} />}
-          </button>
+          {!reading && (
+            <button type="button" className="lbar__main" aria-label={playLabel} aria-busy={p.play.busy || undefined} disabled={p.play.disabled} onClick={p.play.onPlay}>
+              {p.play.busy ? <span className="lbar__spin" aria-hidden="true" /> : p.play.playing ? <PauseGlyph size={24} /> : <PlayGlyph size={24} />}
+            </button>
+          )}
         </div>
       </div>
       {open && (
