@@ -31,7 +31,7 @@ function page(answers: Answer[]) {
       if (previewBusy(a.status)) {
         const after = timed ? null : busyRetryMs(a.retryAfter ?? null, a.body ?? null);
         if (after != null) { timed = true; timers.push({ at: after, fn: ask }); return; }
-        if (waits && wait.hold(v)) ask();
+        wait.cancel();
         return;
       }
       if (waits && waitsForClone(v.id, a.status, a.body ?? null) && wait.hold(v)) ask();
@@ -107,26 +107,41 @@ test('a push during the press asks once only: still being made again, it waits f
   assert.deepEqual(p.played, [`clone:${A}`]);
 });
 
-test('busy with a Retry-After: asked once more at that time, then it waits for a push, never on a timer again', () => {
+test('busy with a Retry-After: asked once more at that time, then only on a press, never on a timer or a push', () => {
   const p = page([{ status: 503, retryAfter: '4' }, { status: 503, retryAfter: '4' }, { status: 200 }]);
   p.press({ id: `clone:${A}` });
   assert.equal(p.asked.length, 1);
   assert.deepEqual(p.tick(), [4000]);
   assert.equal(p.asked.length, 2);
   assert.deepEqual(p.tick(), []);
-  assert.equal(p.asked.length, 2);
-  assert.equal(p.wait.id, `clone:${A}`);
+  assert.equal(p.wait.id, null);
   p.signal(A);
+  p.signal(null);
+  assert.equal(p.asked.length, 2);
+  assert.deepEqual(p.played, []);
+  p.press({ id: `clone:${A}` });
   assert.deepEqual(p.played, [`clone:${A}`]);
 });
 
-test('busy with no time named (a 202 render) is not asked again on a timer', () => {
+test('a busy clone is not held: a reconnect minutes later plays nothing by itself', () => {
   const p = page([{ status: 202, body: { code: 'preview_pending' } }, { status: 200 }]);
   p.press({ id: `clone:${A}` });
   assert.deepEqual(p.tick(), []);
   assert.equal(p.asked.length, 1);
+  assert.equal(p.wait.id, null);
   p.signal(null);
-  assert.deepEqual(p.played, [`clone:${A}`]);
+  p.signal(A);
+  assert.equal(p.asked.length, 1);
+  assert.deepEqual(p.played, []);
+});
+
+test('a busy answer after a push during the press is not held either', () => {
+  const p = page([{ status: 202, pushDuring: A }, { status: 200 }]);
+  p.press({ id: `clone:${A}` });
+  assert.equal(p.asked.length, 1);
+  p.signal(null);
+  assert.equal(p.asked.length, 1);
+  assert.deepEqual(p.played, []);
 });
 
 test('a stock voice that is busy is asked at Retry-After once and then only on a press', () => {

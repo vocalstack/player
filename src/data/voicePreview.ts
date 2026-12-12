@@ -91,7 +91,7 @@ export function useVoicePreview(lang: string | null, transcriptionId?: string | 
             timer.current = setTimeout(() => { timer.current = null; void ask(); }, after);
             return;
           }
-          if (waits && wait.current.hold(v)) { void ask(); return; }
+          wait.current.cancel();
           setDlId(null);
           setError({ message: BUSY_PRESS });
           return;
