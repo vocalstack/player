@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { deliveryFormat } from '../core/audio';
 import { giveVoiceAudio, primeAudio, takeVoiceAudio } from '../core/primeAudio';
-import { PreviewWait, READY_PRESS, waitsForClone, type CloneReady } from '../core/previewWait';
-import { sampleDelay } from '../core/sampleDelay';
-import { previewFailure, previewPath } from '../core/voicePreviewUrl';
+import { BUSY_PRESS, PreviewWait, READY_PRESS, busyRetryMs, previewBusy, waitsForClone, type CloneReady } from '../core/previewWait';
+import { cloneIdOf, previewFailure, previewPath } from '../core/voicePreviewUrl';
 import { describe, type ErrorLike } from './errors';
 import { usePlayerApi } from './context';
 
 export interface PreviewableVoice { id: string; previewUrl?: string }
-const SAMPLE_GIVE_UP_MS = 120_000;
 
 export function useVoicePreview(lang: string | null, transcriptionId?: string | null, cloneReady?: CloneReady | null) {
   const api = usePlayerApi();
@@ -19,6 +17,7 @@ export function useVoicePreview(lang: string | null, transcriptionId?: string | 
   const [error, setError] = useState<ErrorLike | null>(null);
   const wait = useRef(new PreviewWait<PreviewableVoice>());
   const el = useRef<HTMLAudioElement | null>(null);
+  const pooled = useRef(false);
   const url = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ctl = useRef<AbortController | null>(null);
@@ -28,7 +27,12 @@ export function useVoicePreview(lang: string | null, transcriptionId?: string | 
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     if (ctl.current) { ctl.current.abort(); ctl.current = null; }
     wait.current.cancel();
-    if (el.current) { const a = el.current; el.current = null; a.onended = null; giveVoiceAudio(a); }
+    if (el.current) {
+      const a = el.current;
+      el.current = null;
+      if (pooled.current) { a.onended = null; giveVoiceAudio(a); }
+      else { a.pause(); a.removeAttribute('src'); a.load(); }
+    }
     if (url.current) { URL.revokeObjectURL(url.current); url.current = null; }
   }, []);
 
@@ -48,7 +52,7 @@ export function useVoicePreview(lang: string | null, transcriptionId?: string | 
     run.current += 1;
     const mine = run.current;
     release();
-    if (!auto) primeAudio();
+    if (!auto && cloneReady) primeAudio();
     setArmId(v.id);
     setSampleId(null);
     setDlId(null);
@@ -57,8 +61,9 @@ export function useVoicePreview(lang: string | null, transcriptionId?: string | 
     if (!lang) return;
     let src = `${api.origin}${previewPath(v, lang, transcriptionId)}`;
     if (deliveryFormat() === 'caf') src += `${src.includes('?') ? '&' : '?'}format=caf`;
-    const started = Date.now();
-    let attempt = 0;
+    const waits = !!cloneReady && cloneIdOf(v.id) != null;
+    wait.current.ask(v);
+    let timed = false;
     const c = new AbortController();
     ctl.current = c;
     if (api.shareCode && src.includes('transcription=')) src += `&shareCode=${encodeURIComponent(api.shareCode)}`;
@@ -75,22 +80,25 @@ export function useVoicePreview(lang: string | null, transcriptionId?: string | 
         return;
       }
       if (run.current !== mine) return;
-      if (res.status === 202 || res.status === 503) {
-        if (Date.now() - started > SAMPLE_GIVE_UP_MS) {
-          setDlId(null);
-          setError({ message: 'This voice is still being fetched. Try it again in a moment.' });
-          return;
-        }
-        setDlId(v.id);
-        timer.current = setTimeout(() => { void ask(); }, sampleDelay(attempt++));
-        return;
-      }
-      if (!res.ok) {
+      if (previewBusy(res.status) || !res.ok) {
         const body = await res.json().catch(() => null) as { code?: string; message?: string } | null;
         if (run.current !== mine) return;
-        const held = !!cloneReady && waitsForClone(v.id, res.status, body);
-        if (held) wait.current.hold(v);
-        setDlId(held ? v.id : null);
+        if (previewBusy(res.status)) {
+          const after = timed ? null : busyRetryMs(res.headers.get('Retry-After'), body);
+          if (after != null) {
+            timed = true;
+            setDlId(v.id);
+            timer.current = setTimeout(() => { timer.current = null; void ask(); }, after);
+            return;
+          }
+          if (waits && wait.current.hold(v)) { void ask(); return; }
+          setDlId(null);
+          setError({ message: BUSY_PRESS });
+          return;
+        }
+        const training = waits && waitsForClone(v.id, res.status, body);
+        if (training && wait.current.hold(v)) { void ask(); return; }
+        setDlId(training ? v.id : null);
         setError({ message: previewFailure(res.status, body), status: res.status });
         return;
       }
@@ -98,7 +106,8 @@ export function useVoicePreview(lang: string | null, transcriptionId?: string | 
       if (run.current !== mine || !blob) return;
       setDlId(null);
       url.current = URL.createObjectURL(blob);
-      const a = takeVoiceAudio();
+      pooled.current = !!cloneReady;
+      const a = pooled.current ? takeVoiceAudio() : new Audio();
       (a as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
       a.src = url.current;
       const done = () => { if (run.current === mine) { release(); setSampleId(null); } };
