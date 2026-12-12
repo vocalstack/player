@@ -18,3 +18,4 @@ export { hasEmbed, linkVideoFile, sourceVideoUrl } from './core/embeds';
 export { SpeakerBadge, SpeakerBadgeMore, speakerInitials, type SpeakerBadgeProps } from './ui/SpeakerBadge';
 export { ExportStudio, readExportPrefs, type ExportKind, type ExportChoice, type ExportTextKind, type ExportTab, type ExportSpeakersOpt, type ExportTimestampsOpt } from './ui/ExportStudio';
 export type { CloneReady } from './core/previewWait';
+export { ListenBar, type ListenBarProps, type ListenMode, type ListenModeOption } from './ui/ListenBar';

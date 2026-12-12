@@ -1,4 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { ListenBar, type ListenMode } from './ListenBar';
 import { Card, GrowBox, LanguageChip, Sheet, Switch, Toggle } from '../ds/Controls';
 import { D, Icon, Logo, PlayGlyph, Spinner } from '../ds/Icons';
 import { mediaKind, type ReadPos } from '../core/voiceplayer';
@@ -37,9 +38,9 @@ import { subtitleShown } from '../core/readalong';
 import { fromStream, spanGaps, toStream } from '../core/streamTime';
 import { PlayerApiProvider, isLiveTranscription, isRtmp, useApi, useMediaToken, useSource, withMedia, type Listen, type PlayerApi, type PlayerSource as LoadedSource, type TokenSource } from '../data/context';
 import { SideFrame, SidePanels, useSideTabs } from './SideColumn';
-import { ExportPanel, LiveVideo, ReplayScrub, SummaryPanel, shareLink, summaryOf, TabBar, Toast, useSummaryIn, useViewportTranslation, type TabSpec } from './shared';
-import { MuteButton, NO_SEEK, PAUSE_D, PLAY_D, PUB_SIDE, TxFind, TxLines, YtFollow, lineEnd, lineWords, pictureT, spokenWordOf, useDuck, useFindPull, useFlash, useTxPlayer, useTxVoice, useYtLead } from './core';
-import { FullVideo, ListenerHeader, MiniPlayer, browserFull, modeOptions, setFullTarget, type PlayerPos, type PlayerTransport } from './full';
+import { ExportPanel, LiveVideo, SummaryPanel, shareLink, summaryOf, TabBar, Toast, useSummaryIn, useViewportTranslation, type TabSpec } from './shared';
+import { PUB_SIDE, TxFind, TxLines, YtFollow, lineEnd, lineWords, pictureT, spokenWordOf, useDuck, useFindPull, useFlash, useTxPlayer, useTxVoice, useYtLead } from './core';
+import { FullVideo, ListenerHeader, MiniPlayer, browserFull, setFullTarget, type PlayerPos, type PlayerTransport } from './full';
 import { PlayerWait, playerWaitOf, useHeld } from './wait';
 import { EndCard, type EndCardOptions } from './EndCard';
 import { rememberCode, rememberedCode, type Started } from '../data/connect';
@@ -250,6 +251,8 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   const [flash, doFlash] = useFlash();
   const [live, setLive] = useState<TxProgress | null>(null);
   const [mode, setMode] = useState<'read' | 'listen'>(locked ? 'listen' : 'read');
+  const [withPicture, setWithPicture] = useState(true);
+  const [startWant, setStartWant] = useState(false);
   const [settings, setSettings] = useState(false);
   const subLangRef = useRef<string | null>(null);
   const trSeen = useRef(new Map<string, string>());
@@ -500,7 +503,6 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   const toggleSound = () => { if (unmutedNow.current) { unmutedNow.current = false; return; } setSoundTip(false); playerRef.current.toggleMute(); };
   const toLive = () => { const p = playerRef.current; if (txLive && rows.length && !p.playing && (p.t <= 0 || p.t >= doneTo - 1)) startSeek(Math.max(0, doneTo - LIVE_BEHIND_S)); };
   const tapPicture = () => { if (unmutedNow.current) { unmutedNow.current = false; return; } toLive(); autoplayDone.current = true; wantPlay.current = !playerRef.current.playing; playerRef.current.toggle(); };
-  const mute = (size: number) => <MuteButton player={player} size={size} />;
   const sumOn = !!transcriptionId && !running;
   const [warm, setWarm] = useState(false);
   useEffect(() => {
@@ -516,21 +518,17 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   const anyExport = canDownload || canExport;
   const ytAt = toStream(pictureT(player, rows), yt.offset, gaps);
   const listening = mode === 'listen';
-  const watching = listening && (!!ytId || locked);
-  const pickMode = (m: 'read' | 'listen') => { srcPlayer.pause(); voice.player.pause(); setMode(m); if (m === 'read' && full) { browserFull(false); setFull(false); } };
+  const watching = listening && (locked || (!!ytId && (withPicture || videoLed)));
+  const viewMode: ListenMode = !listening ? 'read' : watching ? 'watch' : 'listen';
   useEffect(() => { if (listening) return; if (srcPlayer.playing) srcPlayer.pause(); if (voice.player.playing) voice.player.pause(); }, [listening, srcPlayer.playing, voice.player.playing]); // eslint-disable-line react-hooks/exhaustive-deps
   const meta = voice.barChip;
   const t = strings(meta.label);
-  const modeSwitch = <Switch<'read' | 'listen'> value={mode} onChange={pickMode} bordered={false} options={modeOptions(t, !!ytId)} />;
   const tabs: TabSpec<PubTab>[] = [...(sumOn ? [{ key: 'summary' as const, label: 'Summary' }] : []), ...(anyExport ? [{ key: 'export' as const, label: 'Export' }] : [])];
   const pubPanel = (k: PubTab) => (
     <>
       {k === 'summary' && sumOn && <SummaryPanel s={sharedSummary} />}
       {k === 'export' && <ExportPanel audio={canDownload ? { name, meta: (dlLang && voice.canSpeak) || hasAudio ? `MP3${lenS ? ` · ${clock(lenS)}` : ''}` : 'ORIGINAL AUDIO', onClick: download } : null} formats={canExport} onExport={(k) => doExport(k as typeof TX_FORMATS[number]["key"])} />}
     </>
-  );
-  const scrub = (deskStep: boolean) => (
-    <ReplayScrub index={player.idx} total={Math.max(1, rows.length)} frac={player.dur > 0 ? Math.min(1, player.t / player.dur) : 0} glideMs={player.wordSync ? 0 : 220} atLabel={clock(player.t)} durLabel={clock(player.dur)} stepLabel={deskStep ? `${player.idx + 1} / ${rows.length}` : ''} onSeek={voice.relang ? NO_SEEK : player.seekRow} onSeekFrac={voice.relang ? undefined : player.seekFrac} onScrubStart={player.hold} onScrubEnd={player.release} />
   );
   const pos: PlayerPos = {
     live: txLive, atEdge: txLive && player.t >= doneTo - LIVE_BEHIND_S - 4, edgeFrac: null, readyFrac: !txLive && edgeS != null && player.dur > 0 ? Math.min(1, edgeS / player.dur) : null,
@@ -595,6 +593,57 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
     toLive(); autoplayDone.current = true; wantPlay.current = !player.playing; player.toggle();
   };
   const transport: PlayerTransport = { prevOn: player.idx > 0, nextOn: player.idx < rows.length - 1, onPrev: player.prev, onNext: player.next, playing: player.playing || startHold, playable, playTitle: voice.playTitle ?? (player.playing || startHold ? 'Pause' : 'Play'), onPlay: pressPlay, busy: playBusy, wait: playWaiting ? { lang: waitLangName || meta.label || null, open: !playPopOff, onDismiss: () => setPlayPopOff(true) } : null };
+  const startAsk = useRef(0);
+  const pickView = (m: ListenMode) => {
+    if (m === 'read') {
+      setStartWant(false); wantPlay.current = false;
+      srcPlayer.pause(); voice.player.pause(); setStartHold(false); setMode('read');
+      if (full) { browserFull(false); setFull(false); }
+      return;
+    }
+    setWithPicture(m === 'watch');
+    setMode('listen');
+    autoplayDone.current = true;
+    if (transport.playing) return;
+    primeAudio();
+    if (playable && !voice.relang) { pressPlay(); return; }
+    startAsk.current = Date.now();
+    setStartWant(true);
+  };
+  useEffect(() => {
+    if (!startWant) return;
+    if (!listening || transport.playing || Date.now() - startAsk.current > 60_000) { setStartWant(false); return; }
+    if (!playable || voice.relang) return;
+    setStartWant(false);
+    pressPlay();
+  }, [startWant, listening, playable, voice.relang, transport.playing]); // eslint-disable-line react-hooks/exhaustive-deps
+  const noSound = !!shared && !videoLed && !srcPlayer.has && !voice.on;
+  const soundNote = voice.on && askLang ? (voice.relang || noSpeech ? `${waitLangName || 'This'} voice is being prepared` : `Spoken in ${waitLangName || askLang.toUpperCase()}`) : 'Original sound';
+  const listenBar = (
+    <ListenBar
+      mode={viewMode}
+      modes={[
+        { mode: 'read', label: t.read, note: 'The text, no sound' },
+        ...(ytId && videoLed ? [] : [{ mode: 'listen' as const, label: t.listen, note: noSound ? 'No sound to play' : soundNote, off: noSound, busy: voice.on && (voice.relang || noSpeech) }]),
+        ...(ytId ? [{ mode: 'watch' as const, label: t.watch, note: voice.on && askLang ? `Video, ${soundNote.charAt(0).toLowerCase()}${soundNote.slice(1)}` : 'Video, original sound' }] : []),
+      ]}
+      onMode={pickView}
+      start={ytId && (withPicture || videoLed) ? 'watch' : 'listen'}
+      from={player.t > 1 ? clock(player.t) : lenS ? clock(lenS) : null}
+      lang={meta.can ? { flag: meta.flag, code: meta.code, label: meta.label, active: meta.active, onClick: meta.onClick } : null}
+      play={{ playing: transport.playing, busy: playBusy || startWant, disabled: !playable && !startWant, onPlay: () => { if (startWant) { setStartWant(false); return; } pressPlay(); } }}
+      steps={{ prevOn: transport.prevOn, nextOn: transport.nextOn, onPrev: player.prev, onNext: player.next }}
+      mute={{ muted: player.muted, onToggle: player.toggleMute }}
+      count={rows.length ? `${player.idx + 1} / ${rows.length}` : null}
+      wait={watching ? null : voice.relang && !timeline ? `Preparing the ${waitLangName || 'translated'} voice…` : null}
+      seek={watching ? null : {
+        pct: player.dur > 0 ? (player.t / player.dur) * 100 : (player.idx / Math.max(1, rows.length - 1)) * 100,
+        at: clock(player.t), end: clock(player.dur), durS: player.dur, glideMs: player.wordSync ? 0 : 220,
+        onStart: player.hold, onEnd: player.release,
+        onSeek: (f) => { if (voice.relang) return; if (player.seekFrac) player.seekFrac(f); else player.seekRow(Math.round(f * Math.max(0, rows.length - 1))); },
+      }}
+    />
+  );
   useArrowNav(props.arrowKeys ?? (props.layout ?? 'embed') === 'page', (act, pace, now) => {
     if (act === 'prev') { if (!transport.prevOn) return false; transport.onPrev(); return true; }
     if (act === 'next') { if (!transport.nextOn) return false; transport.onNext(); return true; }
@@ -872,28 +921,6 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   const langLine = langCode ? `${langInfo?.flag ? `${langInfo.flag} ` : ''}${langInfo?.name ?? langCode.toUpperCase()}` : null;
   const madeIso = txn?.startedAt ?? txn?.createdAt ?? null;
   const subline = [langLine, lenS ? lengthLabel(lenS) : null, madeIso ? dayLabel(madeIso) : null, by || 'Read-only copy'].filter(Boolean).join(' · ');
-  const pubTransport = (deskScrub: boolean) => (
-    <div className="ctrans">
-      {voice.noVoice ? voice.noVoiceNote : (
-        <>
-          <div className="ctrans__row">
-            <span className="ctrans__sp" aria-hidden="true" />
-            <div className="ctrans__mid">
-              <button type="button" className="ctrans__step" aria-label="Previous segment" title="Previous segment" style={{ opacity: player.idx <= 0 ? 0.3 : 1 }} onClick={player.prev}><Icon d={D.chevronLeft} size={16} sw={1.8} /></button>
-              <button type="button" className="ctrans__play" aria-label={voice.relang ? 'Preparing audio' : player.playing ? 'Pause' : 'Play'} title={voice.relang ? 'Preparing audio…' : voice.playTitle ?? (player.playing ? 'Pause' : 'Play')} disabled={!playable} onClick={player.toggle}>
-                {voice.relang
-                  ? <span className="ctrans__spin" />
-                  : <svg viewBox="0 0 24 24" width={16} height={16} fill="currentColor" aria-hidden="true" style={player.playing ? undefined : { marginLeft: 2 }}>{player.playing ? PAUSE_D : PLAY_D}</svg>}
-              </button>
-              <button type="button" className="ctrans__step" aria-label="Next segment" title="Next segment" style={{ opacity: player.idx >= rows.length - 1 ? 0.3 : 1 }} onClick={player.next}><Icon d={D.chevronRight} size={16} sw={1.8} /></button>
-            </div>
-            <span className="ctrans__mute">{mute(36)}</span>
-          </div>
-          <div className="ctrans__scrub">{scrub(deskScrub)}</div>
-        </>
-      )}
-    </div>
-  );
   const dp = useSideTabs<PubTab>('ga', { tabs, cur: tab, pref: tabs[0]?.key, onPick: setTab });
   const holdPct = Math.max(0, Math.min(100, Math.round(pct)));
   const holdThumb = stillThumb((shared?.job?.source as { thumbnailUrl?: string | null } | undefined)?.thumbnailUrl ?? props.poster ?? null);
@@ -931,8 +958,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   );
   if (locked) return <>{gone ? <div className="gfull" data-theme="dark">{gonePanel}</div> : hold || fullEl || <div className="gfull" data-theme="dark" />}{endCard}{endPill}{toast}</>;
   if (desk) {
-    const deskAudio = listening && !watching && !gone && <div className="pubdeskctl">{pubTransport(true)}</div>;
-    const sideOn = !gone && (tabs.length > 0 || watching || !!voice.sidePanel || !!deskAudio);
+    const sideOn = !gone && (tabs.length > 0 || watching || !!voice.sidePanel);
     return (
       <>
         <div className="dhead dhead--listener dhead--cols">
@@ -959,15 +985,11 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
             {flash && <div className="pubflash">{flash}</div>}
             {!gone && <div className="listenerlive__inner" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', marginTop: 6 }}>{lines}</div>}
             {!gone && (
-              <div className="listenerlive__inner gdeskbar" data-transport="1">
-                {meta.can && <span className="barchip" style={meta.active ? { background: 'var(--brand-tint)', boxShadow: '0 0 0 1.5px var(--brand)', borderRadius: 12 } : undefined}><LanguageChip flag={meta.flag} code={meta.code} label={meta.label} bordered={false} onClick={meta.onClick} /></span>}
-                {modeSwitch}
-              </div>
+              <div className="listenerlive__inner gdeskbar gdeskbar--lbar" data-transport="1">{listenBar}</div>
             )}
           </div>
           {sideOn && (
             <SideFrame id="ga" className="listenerside" gap={20} plain>
-              {!voice.sidePanel && deskAudio}
               {!voice.sidePanel && video}
               {!voice.sidePanel && tabs.length > 0 && (
                 <div data-panel-grid="" className="listenerside__panels">
@@ -1006,13 +1028,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
         </div>
       )}
       {!gone && (
-        <div className="gbottom" data-transport="1">
-          {listening && !watching && <div className="pubctl">{pubTransport(false)}</div>}
-          <div className="gbottom__bar">
-            {meta.can && <div style={{ flex: 'none' }}>{chipFor({ width: 87 }, undefined)}</div>}
-            <div style={{ flex: 1, minWidth: 0 }}>{modeSwitch}</div>
-          </div>
-        </div>
+        <div className="gbottom gbottom--lbar" data-transport="1">{listenBar}</div>
       )}
       {!fullEl && voice.sheets}{!(locked && fullEl) && settingsSheet}{fullEl}{toast}
     </>
