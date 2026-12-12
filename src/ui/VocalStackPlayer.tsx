@@ -31,7 +31,7 @@ import { stepTime, useArrowNav } from '../core/arrowKeys';
 import { clock, dayLabel, durationLabel, lengthLabel } from '../core/format';
 import { describe, useLanguages, useTranscript, type ErrorLike } from '../data/transcript';
 import { strings } from '../data/i18n';
-import { rows as toRows, showLabels, speakerLabel, speakerLook } from '../core/transcript';
+import { sameLang, rows as toRows, showLabels, speakerLabel, speakerLook } from '../core/transcript';
 import { downloadVoiceTrack, exportTranscript, jobLengthS, progressOf, rowStatusOf, saveUrl, saveWhenReady, segsLabel, TX_FORMATS, type TxProgress } from '../data/tx';
 import { ytIdOf } from '../core/youtube';
 import { subtitleShown } from '../core/readalong';
@@ -850,7 +850,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
           {[
             meta.can && ctl.language && (
               <div key="lang" className="srow srow--tap" role="button" onClick={() => voice.langPage.setOpen(true)}>
-                <div style={{ flex: 1, minWidth: 0 }}><div className="srow__t">Language</div><div className="srow__s">{askLang ? `Translated to ${meta.label ?? askLang.toUpperCase()}` : 'Original language'}</div></div>
+                <div style={{ flex: 1, minWidth: 0 }}><div className="srow__t">Language</div><div className="srow__s">{!askLang ? 'Original language' : sameLang(askLang, langCode) ? (meta.label ?? askLang.toUpperCase()) : `Translated to ${meta.label ?? askLang.toUpperCase()}`}</div></div>
                 <span style={{ fontSize: 18, lineHeight: 1 }}>{meta.flag}</span>
                 {chev}
               </div>

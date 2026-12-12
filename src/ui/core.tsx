@@ -1155,8 +1155,7 @@ export function useTxVoice({ transcriptionId, model, rows, lenS, ended, cred, la
 
   const openPicker = () => setPicker(true);
   const closePicker = () => { setPicker(false); setSheet(fromVoices); setFromVoices(false); };
-  const selectLang = (chosen: string | null) => {
-    const c = chosen != null && sameLang(chosen, srcLang) && voicedLines(rows, originalLines(rows, chosen, srcLang)).length === 0 ? null : chosen;
+  const selectLang = (c: string | null) => {
     setPickedLang(c);
     pushRecent(c);
     if (side && !fromVoices) return;
@@ -1188,7 +1187,7 @@ export function useTxVoice({ transcriptionId, model, rows, lenS, ended, cred, la
     setPicker(false); setFromVoices(false); setSheet(true);
   };
 
-  const chipMeta = original ? { ...langMeta(langs, null), flag: <Icon d={D.langAuto} size={21} sw={1.7} style={{ color: 'currentColor', display: 'block' }} /> } : meta;
+  const chipMeta = pickedLang === null ? { ...langMeta(langs, null), flag: <Icon d={D.langAuto} size={21} sw={1.7} style={{ color: 'currentColor', display: 'block' }} /> } : meta;
   const chip = canTranslate ? (side ? (
     <span className="barchip" style={pickerMine ? { background: 'var(--brand-tint)', boxShadow: '0 0 0 1.5px var(--brand)' } : undefined}>
       <LanguageChip flag={chipMeta.flag} code={chipMeta.code} bordered={false} onClick={toggleChip} flagOnly label={chipMeta.label} />
@@ -1211,7 +1210,7 @@ export function useTxVoice({ transcriptionId, model, rows, lenS, ended, cred, la
           : gvPicked
               ? gvPicked.name
               : t.vcNoVoice + meta.label;
-  const langList = useLanguageList({ open: picker || langInline, onClose: langInline ? () => setLangInline(false) : closePicker, keepOpen: !langInline && !!side && !fromVoices, value: original ? null : lang, onSelect: selectLang, languages: trLangs, searchPlaceholder: t.search, none: 'Original', pinned: (original ? srcLang : lang) ? [(original ? srcLang : lang)!] : [], recent, requireVoice: !langInline && fromVoices, busy: pickerBusy });
+  const langList = useLanguageList({ open: picker || langInline, onClose: langInline ? () => setLangInline(false) : closePicker, keepOpen: !langInline && !!side && !fromVoices, value: pickedLang === null ? null : lang, onSelect: selectLang, languages: trLangs, searchPlaceholder: t.search, none: 'Original', pinned: (original ? srcLang : lang) ? [(original ? srcLang : lang)!] : [], recent, requireVoice: !langInline && fromVoices, busy: pickerBusy });
   const pickerEl = (
     <Sheet open={picker} onClose={closePicker} title={side?.title ?? 'LANGUAGE'} note={side?.note ?? TX_PICKER_NOTE} drawer={false} sticky={stickyPicker} kind="picker" header={langList.search}>
       {langList.list}
