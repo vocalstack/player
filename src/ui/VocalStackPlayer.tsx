@@ -629,7 +629,6 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
       ]}
       onMode={pickView}
       start={ytId && (withPicture || videoLed) ? 'watch' : 'listen'}
-      from={player.t > 1 ? clock(player.t) : lenS ? clock(lenS) : null}
       lang={meta.can ? { flag: meta.flag, code: meta.code, label: meta.label, active: meta.active, onClick: meta.onClick } : null}
       play={{ playing: transport.playing, busy: playBusy || startWant, disabled: !playable && !startWant, onPlay: () => { if (startWant) { setStartWant(false); return; } pressPlay(); } }}
       steps={{ prevOn: transport.prevOn, nextOn: transport.nextOn, onPrev: player.prev, onNext: player.next }}

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { D, Icon, PauseGlyph, PlayGlyph } from '../ds/Icons';
 import { VIDEO_D } from './full';
 
@@ -17,7 +17,6 @@ export interface ListenBarProps {
   modes: ListenModeOption[];
   onMode: (m: ListenMode) => void;
   start: 'listen' | 'watch';
-  from?: string | null;
   lang?: { flag: ReactNode; code: string; label?: string | null; active?: boolean; onClick: () => void } | null;
   play: { playing: boolean; busy?: boolean; disabled?: boolean; label?: string; onPlay: () => void };
   steps: { prevOn: boolean; nextOn: boolean; onPrev: () => void; onNext: () => void };
@@ -40,7 +39,6 @@ export interface ListenBarProps {
 }
 
 const ICON = { read: D.book, listen: D.headphones, watch: VIDEO_D } as const;
-const EASE = 'cubic-bezier(.32,.72,0,1)';
 const KEY_S: Record<string, number> = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageDown: -60, PageUp: 60 };
 
 function Seek({ s }: { s: NonNullable<ListenBarProps['seek']> }) {
@@ -90,29 +88,10 @@ export function ListenBar(p: ListenBarProps) {
   const root = useRef<HTMLDivElement>(null);
   const chip = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const main = useRef<HTMLButtonElement>(null);
-  const width = useRef(0);
   const reading = p.mode === 'read';
   const cur = p.modes.find((m) => m.mode === p.mode) ?? p.modes[0];
   const go = p.modes.find((m) => m.mode === p.start) ?? p.modes.find((m) => m.mode !== 'read');
   const shut = (back: boolean) => { setOpen(false); if (back) chip.current?.focus({ preventScroll: true }); };
-
-  useLayoutEffect(() => {
-    const el = main.current;
-    if (!el) return;
-    const was = width.current;
-    const now = el.offsetWidth;
-    width.current = now;
-    if (!was || Math.abs(was - now) < 24 || typeof el.animate !== 'function' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    el.animate([{ width: `${was}px` }, { width: `${now}px` }], { duration: 320, easing: EASE });
-  }, [reading]);
-  useEffect(() => {
-    const el = main.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => { if (!el.getAnimations?.().length) width.current = el.offsetWidth; });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -170,17 +149,9 @@ export function ListenBar(p: ListenBarProps) {
             <span>{cur.label}</span>
             <Icon d={D.chevronUp} size={13} sw={2.2} className="lbar__ch" />
           </button>
-          {reading && go ? (
-            <button ref={main} key="main" type="button" className="lbar__main lbar__main--go" aria-disabled={go.off || undefined} aria-label={go.off ? go.note : p.from ? `${go.label}, ${p.from}` : go.label} onClick={() => { if (!go.off) { setOpen(false); p.onMode(go.mode); } }}>
-              <Icon d={go.off ? D.headphonesOff : ICON[go.mode]} size={21} sw={1.6} />
-              <span>{go.label}</span>
-              {p.from && !go.off && <small>{p.from}</small>}
-            </button>
-          ) : (
-            <button ref={main} key="main" type="button" className="lbar__main" aria-label={playLabel} aria-busy={p.play.busy || undefined} disabled={p.play.disabled} onClick={p.play.onPlay}>
-              {p.play.busy ? <span className="lbar__spin" aria-hidden="true" /> : p.play.playing ? <PauseGlyph size={24} /> : <PlayGlyph size={24} />}
-            </button>
-          )}
+          <button type="button" className="lbar__main" aria-label={reading && go ? (go.off ? go.note : go.label) : playLabel} aria-busy={(!reading && p.play.busy) || undefined} disabled={reading ? !go || go.off : p.play.disabled} onClick={() => { if (!reading) { p.play.onPlay(); return; } setOpen(false); if (go) p.onMode(go.mode); }}>
+            {!reading && p.play.busy ? <span className="lbar__spin" aria-hidden="true" /> : !reading && p.play.playing ? <PauseGlyph size={24} /> : <PlayGlyph size={24} />}
+          </button>
         </div>
       </div>
       {open && (
