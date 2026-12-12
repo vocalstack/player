@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { siteOf, hostOfUrl } from '../src/core/sites.ts';
+import { siteOf, hostOfUrl, SITES } from '../src/core/sites.ts';
 
 test('links map to their site', () => {
   assert.equal(siteOf('https://www.loom.com/share/29a5fc11a57846f5ab5a81ef1e24e16d')?.id, 'loom');
@@ -20,4 +20,12 @@ test('the newer sites map too', () => {
   assert.equal(siteOf('https://drive.google.com/file/d/x/view')?.id, 'gdrive');
   assert.equal(siteOf('https://bsky.app/profile/a/post/b')?.id, 'bluesky');
   assert.equal(siteOf('https://docs.google.com/x'), null);
+});
+
+const GLYPH_WHITELIST = ['youtube', 'loom', 'vimeo', 'twitch', 'facebook', 'instagram', 'dailymotion', 'tiktok', 'x', 'soundcloud', 'kick', 'mixcloud', 'streamable', 'bandcamp', 'ted', 'linkedin', 'archive', 'odysee', 'niconico', 'vk', 'bitchute', 'wistia', 'vidyard', 'kaltura', 'jwplayer', 'pinterest', 'bluesky', 'gdrive', 'spreaker', 'audioboom', 'cnn'];
+
+test('only sites Alex whitelisted have an icon (2026-12-12: no new site icons; iHeartRadio has none)', () => {
+  const drawn = SITES.filter((s) => s.glyph).map((s) => s.id);
+  assert.deepEqual(drawn.filter((id) => !GLYPH_WHITELIST.includes(id)), []);
+  assert.equal(SITES.find((s) => s.id === 'iheart')?.glyph, undefined);
 });

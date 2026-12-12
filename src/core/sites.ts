@@ -5,10 +5,13 @@ export interface Site {
   name: string;
   color: string;
   hosts: RegExp;
-  glyph: string;
+  glyph?: string;
   audioOnly?: boolean;
 }
 
+// NO NEW SITE ICONS (Alex 2026-12-12). A site gets a glyph only when Alex whitelists it by name; the glyphs below are the
+// whitelist (iHeartRadio's heart was removed on his word). A new site goes in WITHOUT a glyph and shows the plain link icon.
+// test/sites.test.ts fails if a glyph is added to any site not in GLYPH_WHITELIST there.
 export const SITES: Site[] = [
   { id: 'youtube', name: 'YouTube', color: '#ff3b30', hosts: /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/, glyph: 'M21.6 7.2a2.7 2.7 0 0 0-1.9-1.9C18 4.8 12 4.8 12 4.8s-6 0-7.7.5a2.7 2.7 0 0 0-1.9 1.9C2 8.9 2 12 2 12s0 3.1.4 4.8a2.7 2.7 0 0 0 1.9 1.9c1.7.5 7.7.5 7.7.5s6 0 7.7-.5a2.7 2.7 0 0 0 1.9-1.9c.4-1.7.4-4.8.4-4.8s0-3.1-.4-4.8ZM10 15.1V8.9l5.3 3.1L10 15.1Z' },
   { id: 'loom', name: 'Loom', color: '#8f7bff', hosts: /(^|\.)loom\.com$/, glyph: 'M21 11h-5.2l4.5-2.6-1-1.7-4.5 2.6 2.6-4.5-1.7-1-2.6 4.5V3h-2v5.3L8.5 3.8l-1.7 1 2.6 4.5-4.5-2.6-1 1.7L8.2 11H3v2h5.2l-4.5 2.6 1 1.7 4.5-2.6-2.6 4.5 1.7 1 2.6-4.5V21h2v-5.2l2.6 4.5 1.7-1-2.6-4.5 4.5 2.6 1-1.7-4.5-2.6H21v-2Zm-9 3.4a2.4 2.4 0 1 1 0-4.8 2.4 2.4 0 0 1 0 4.8Z' },
@@ -39,7 +42,7 @@ export const SITES: Site[] = [
   { id: 'bluesky', name: 'Bluesky', color: '#1185fe', hosts: /(^|\.)bsky\.app$/, glyph: 'M6.3 4.4c2.3 1.7 4.7 5.2 5.7 7 1-1.8 3.4-5.3 5.7-7 1.6-1.2 4.3-2.2 4.3.9 0 .6-.4 5.2-.6 5.9-.7 2.6-3.3 3.2-5.6 2.8 4 .7 5 2.9 2.8 5.2-4.2 4.3-6-1.1-6.5-2.5l-.1-.4-.1.4c-.5 1.4-2.3 6.8-6.5 2.5-2.2-2.3-1.2-4.5 2.8-5.2-2.3.4-4.9-.2-5.6-2.8C2.4 10.5 2 5.9 2 5.3c0-3.1 2.7-2.1 4.3-.9Z' },
   { id: 'gdrive', name: 'Google Drive', color: '#34a853', hosts: /^drive\.google\.com$/, glyph: 'M8.2 3h7.6l6.2 10.8-3.8 6.6H5.8L2 13.8 8.2 3Zm1.2 2L5 12.6h4.4L13.8 5H9.4Zm6.4 1.2-2.2 3.8 4 6.8 2.2-3.8-4-6.8ZM4.4 14.6l2.2 3.8h8.8l2.2-3.8H4.4Z' },
   { id: 'spreaker', name: 'Spreaker', color: '#f5c300', hosts: /(^|\.)spreaker\.com$/, audioOnly: true, glyph: 'M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6ZM6.3 6.3l1.4 1.4a6 6 0 0 0 0 8.6l-1.4 1.4a8 8 0 0 1 0-11.4Zm11.4 0a8 8 0 0 1 0 11.4l-1.4-1.4a6 6 0 0 0 0-8.6l1.4-1.4Z' },
-  { id: 'iheart', name: 'iHeartRadio', color: '#c6002b', hosts: /(^|\.)iheart\.com$/, audioOnly: true, glyph: 'M12 21s-7.5-4.6-9.4-9.4C1.2 8 3.4 4 7.3 4c2 0 3.6 1.1 4.7 2.6C13.1 5.1 14.7 4 16.7 4c3.9 0 6.1 4 4.7 7.6C19.5 16.4 12 21 12 21Z' },
+  { id: 'iheart', name: 'iHeartRadio', color: '#c6002b', hosts: /(^|\.)iheart\.com$/, audioOnly: true },
   { id: 'audioboom', name: 'Audioboom', color: '#1ea2e0', hosts: /(^|\.)audioboom\.com$/, audioOnly: true, glyph: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18Zm-4 6v6h2V9H8Zm3-2v10h2V7h-2Zm3 3v4h2v-4h-2Z' },
   { id: 'cnn', name: 'CNN', color: '#cc0000', hosts: /(^|\.)cnn\.com$/, glyph: 'M2 7h20v10H2V7Zm3.5 2.2a2.8 2.8 0 1 0 0 5.6h1.4v-1.6H5.6a1.2 1.2 0 1 1 0-2.4h1.3V9.2H5.5Zm3 0v5.6h1.6v-3.3l2.4 3.3H14V9.2h-1.6v3.3L10 9.2H8.5Zm6.2 0v5.6h1.6v-3.3l2.4 3.3h1.5V9.2h-1.6v3.3l-2.4-3.3h-1.5Z' },
 ];
