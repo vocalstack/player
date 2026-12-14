@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyFrame, empty, fromSnapshot, heldLine, newSpeakerRows, rows, speakerInitial, speakerLabel, speakerLook, speakerName, speakerNumber } from '../src/core/transcript.ts';
+import { applyFrame, applyTranslationLines, empty, fromSnapshot, heldLine, lineShow, newSpeakerRows, rows, skeletonBars, speakerInitial, speakerLabel, speakerLook, speakerName, speakerNumber } from '../src/core/transcript.ts';
 
 const committed = (seq: number, start: number, text: string) => ({
   type: 'transcript.committed',
@@ -190,4 +190,59 @@ test('a switch to a language the transcript already holds needs no fetch', async
   m.sentences.set(4, row(4, 'Încă una', {}));
   assert.equal(hasLanguage(m, 'en'), false, 'one sentence still lacks English');
   assert.equal(hasLanguage(empty(), 'en'), false, 'nothing to show yet');
+});
+
+const translatedFile = () => fromSnapshot({
+  transcriptionId: 'tx', state: 'finalized', lastSeq: 2, spans: [], speakers: [], segments: [],
+  sentences: [
+    { sentenceId: 1, seqs: [], speaker: 0, start: 0, wallStart: 0, text: 'Good morning.', status: 'closed', settled: true, language: 'en', translations: {} },
+    { sentenceId: 2, seqs: [], speaker: 0, start: 3, wallStart: 3, text: 'Thank you all for coming.', status: 'closed', settled: true, language: 'en', translations: { es: 'Gracias a todos por venir.' } },
+  ],
+} as never);
+
+test('translation.lines sets the shown language of each line by sentenceId', () => {
+  const m = translatedFile();
+  applyFrame(m, { type: 'translation.lines', recordingId: 'rec-1', lang: 'es', items: [{ sentenceId: 1, text: 'Buenos días.' }] }, 'es');
+  assert.deepEqual(rows(m).map((r) => r.translations.es), ['Buenos días.', 'Gracias a todos por venir.']);
+});
+
+test('translation.lines for another language than the one shown changes nothing', () => {
+  const m = translatedFile();
+  applyFrame(m, { type: 'translation.lines', recordingId: 'rec-1', lang: 'fr', items: [{ sentenceId: 1, text: 'Bonjour.' }] }, 'es');
+  assert.deepEqual(rows(m)[0].translations, {});
+  applyFrame(m, { type: 'translation.lines', recordingId: 'rec-1', lang: 'es', items: [{ sentenceId: 1, text: 'Buenos días.' }] }, null);
+  assert.deepEqual(rows(m)[0].translations, {}, 'nothing is shown in a language when none is picked');
+});
+
+test('translation.lines ignores unknown fields, unknown lines and empty texts, and has no seq', () => {
+  const m = translatedFile();
+  const seq = m.lastSeq;
+  applyFrame(m, {
+    type: 'translation.lines', recordingId: 'rec-1', lang: 'ES', source: 'llm', chunk: 3,
+    items: [{ sentenceId: 1, text: 'Buenos días.', extra: true }, { sentenceId: 99, text: 'Nada.' }, { sentenceId: 2, text: '  ' }],
+  }, 'es');
+  const [a, b] = rows(m);
+  assert.equal(a.translations.es, 'Buenos días.');
+  assert.equal(b.translations.es, 'Gracias a todos por venir.', 'an empty text never replaces a translation');
+  assert.equal(m.sentences.has(99), false, 'a line the reader does not have is not made up');
+  assert.equal(m.lastSeq, seq);
+  assert.equal(applyTranslationLines(m, { type: 'translation.lines', lang: 'es', items: null } as never, 'es'), false);
+});
+
+test('a line with no translation is a skeleton only once nothing more is coming', () => {
+  const [a, b] = rows(translatedFile());
+  assert.equal(lineShow(a, 'es', 'en', false, false), 'waiting', 'still pending: as before');
+  assert.equal(lineShow(a, 'es', 'en', false, true), 'none');
+  assert.equal(lineShow(b, 'es', 'en', false, true), 'translated');
+  assert.equal(lineShow(a, null, 'en', false, true), 'original');
+  assert.equal(lineShow(a, 'en', 'en', false, true), 'original', 'a line already in the language is never a gap');
+  assert.equal(lineShow(a, 'es', 'en', true, true), 'original', 'unclear audio keeps its own look');
+  assert.equal(lineShow({ ...a, text: ' ' }, 'es', 'en', false, true), 'original');
+});
+
+test('a skeleton line is about as long as the line it stands for', () => {
+  assert.deepEqual(skeletonBars('Good morning.'), [24]);
+  assert.deepEqual(skeletonBars('x'.repeat(48)), [75]);
+  assert.deepEqual(skeletonBars('x'.repeat(150)), [96, 88, 34]);
+  assert.equal(skeletonBars('x'.repeat(5000)).length, 4);
 });

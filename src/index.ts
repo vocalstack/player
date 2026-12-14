@@ -6,6 +6,10 @@ export { PlayerApiProvider, usePlayerApi, useApi, type PlayerApi, type PlayerApi
 export type { ErrorLike } from './data/errors';
 export { setErrorReporter, type MediaCred } from './core/audio';
 export { useTranscript } from './data/transcript';
+export { applyTranslationLines, lineShow, skeletonBars, type TranslationLinesFrame, type LineShow } from './core/transcript';
+export { pendingRefetchMs } from './core/translationWait';
+export { selectionAsk, type VoiceAsk } from './core/voiceAsk';
+export { isFileSource } from './data/live';
 
 export { useTxPlayer, useTxVoice, useDuck, useFlash, useYtLead, useFindPull, type FindState, YtFollow, MuteButton, VoiceButton, VoiceCloningMark, type VoiceButtonProps, TxLines, TxFind, lineWords, spokenWordOf, pictureT, lineEnd, PAUSE_D, PLAY_D, NO_SEEK, PUB_SIDE, type TxPlayer, type YtLead, type KeptView } from './ui/core';
 export { Transport, ReplayScrub, ExportPanel, SummaryPanel, SpeakerCast, VoiceSheetBody, useSummaryIn, useViewportTranslation, useArchiveVoice, useVoiceCatalogue, type AvailableVoice, type CastMember, type SummaryState } from './ui/shared';

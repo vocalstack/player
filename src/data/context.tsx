@@ -101,7 +101,7 @@ export function withMedia(api: PlayerApi, media: string | null): PlayerApi {
   return media ? { ...api, cred: { ...api.cred, media } } : api;
 }
 
-export { isLiveTranscription, streamOffsetS, isRtmp, liveJob, deliveryKept } from './live';
+export { isLiveTranscription, isFileSource, streamOffsetS, isRtmp, liveJob, deliveryKept } from './live';
 
 function notStarted(tx: Transcription): void {
   if (tx.state === 'idle') throw Object.assign(new Error('This transcription has not started yet.'), { code: 'not_found', status: 404 });

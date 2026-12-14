@@ -67,3 +67,13 @@ test('a file or link transcription keeps its own job', () => {
   assert.equal(sourceOf({ id: 'tx-4', live: false, state: 'finalized', job: own } as never), own as never);
   assert.equal(sourceOf({ id: 'tx-5', live: false, state: 'finalized', job: null } as never), null);
 });
+
+test('a file is a recording with a job that is not live: uploads and links, never a live session or stream', async () => {
+  const { isFileSource } = await import('../src/data/live.ts');
+  assert.equal(isFileSource({ job: { state: 'transcribing' }, transcription: { live: false } }), true);
+  assert.equal(isFileSource({ job: { state: 'transcribing' }, transcription: null }), true, 'a share link with only a job');
+  assert.equal(isFileSource({ job: { state: 'transcribing' } }), true);
+  assert.equal(isFileSource({ job: { state: 'transcribing' }, transcription: { live: true } }), false, 'a live link or RTMP stream has a job too');
+  assert.equal(isFileSource({ job: null, transcription: { live: false } }), false);
+  assert.equal(isFileSource(null), false);
+});

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { LanguageLists, Subscription } from '@vocalstack/js-sdk';
+import type { LanguageLists, Subscription, TranscriptSnapshot } from '@vocalstack/js-sdk';
 import { applyFrame, empty, fromSnapshot, hasLanguage, type Model } from '../core/transcript';
+import { asksAtEnd, keepsSubscribing, PendingFollow, recordingEnded, stillPending, translatedLang, waitOf, type TranslationWait, type WaitSnap } from '../core/translationWait';
 import { describe, type ErrorLike } from './errors';
 import { usePlayerApi, type PlayerApi } from './context';
 
@@ -31,9 +32,6 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | 
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const PENDING_REFETCH_MS = 2500;
-const PENDING_REFETCHES = 72;
-
 export function useTranscript(transcriptionId: string | null, opts: { lang?: string | null; voice?: string | null; onState?: (s: string, reason?: string) => void; onFrame?: (f: any) => void }) {
   const api: PlayerApi = usePlayerApi();
   const apiRef = useRef(api);
@@ -42,6 +40,8 @@ export function useTranscript(transcriptionId: string | null, opts: { lang?: str
   const modelRef = useRef<Model>(empty());
   const subRef = useRef<Subscription | null>(null);
   const langRef = useRef<string | null>(opts.lang ?? null);
+  const txRef = useRef(transcriptionId);
+  txRef.current = transcriptionId;
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<ErrorLike | null>(null);
   const [notFound, setNotFound] = useState(false);
@@ -52,6 +52,47 @@ export function useTranscript(transcriptionId: string | null, opts: { lang?: str
   }, []);
   const optsRef = useRef(opts);
   optsRef.current = opts;
+
+  const [wait, setWait] = useState<TranslationWait | null>(null);
+  const waitRef = useRef<TranslationWait | null>(null);
+  const noteWait = useCallback((w: TranslationWait | null) => {
+    waitRef.current = w;
+    setWait(w);
+  }, []);
+  const followRef = useRef<PendingFollow<TranscriptSnapshot> | null>(null);
+  if (!followRef.current) {
+    followRef.current = new PendingFollow<TranscriptSnapshot>({
+      fetch: (lang) => {
+        const a = apiRef.current;
+        const tx = txRef.current;
+        if (!tx) return Promise.reject({ status: 404 });
+        return a.client.transcriptions.transcript(tx, { lang, ...a.readAs, asListener: !a.owner });
+      },
+      heard: (snap, lang) => {
+        if (langRef.current !== lang) return false;
+        modelRef.current = fromSnapshot(snap, modelRef.current);
+        bump();
+        noteWait(waitOf(snap, lang));
+        return true;
+      },
+      wait: (fn, ms) => setTimeout(fn, ms),
+      cancel: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+    });
+  }
+  const pendingFollow = followRef.current;
+  const heardWait = useCallback((snap: WaitSnap, asked: string | null | undefined) => {
+    const lang = langRef.current;
+    if (!lang || asked?.toLowerCase() !== lang.toLowerCase()) return;
+    const w = waitOf(snap, lang);
+    noteWait(w);
+    if (w.pending && !pendingFollow.running) pendingFollow.start(lang);
+  }, [noteWait, pendingFollow]);
+  const atEnd = useCallback((state: string) => {
+    const lang = langRef.current;
+    if (!lang || pendingFollow.running || !asksAtEnd(waitRef.current, lang, state)) return;
+    pendingFollow.start(lang);
+  }, [pendingFollow]);
+  useEffect(() => () => { pendingFollow.stop(); noteWait(null); }, [transcriptionId, pendingFollow, noteWait]);
 
   useEffect(() => {
     if (!transcriptionId) return;
@@ -82,16 +123,17 @@ export function useTranscript(transcriptionId: string | null, opts: { lang?: str
           setError(null);
           modelRef.current = fromSnapshot(sub.snapshot!, modelRef.current);
           bump();
+          heardWait(sub.snapshot!, asked);
           setLoadedFor(transcriptionId);
           announceState();
           for (const kind of (sub as { sealed?: unknown }).sealed as string[] | undefined ?? []) if (typeof kind === 'string') optsRef.current.onFrame?.({ type: 'recording.media', transcriptionId, kind, state: 'sealed' });
           for await (const ev of sub) {
             if (!alive) break;
-            if (ev.type === 'snapshot') { modelRef.current = fromSnapshot(ev.snapshot, ev.reason === 'gap' ? modelRef.current : empty()); bump(); announceState(); }
+            if (ev.type === 'snapshot') { modelRef.current = fromSnapshot(ev.snapshot, ev.reason === 'gap' ? modelRef.current : empty()); bump(); heardWait(ev.snapshot, ev.snapshot.lang); announceState(); }
             else if (ev.type === 'frame') {
-              applyFrame(modelRef.current, ev.frame);
+              applyFrame(modelRef.current, ev.frame, langRef.current);
               const f: any = ev.frame;
-              if (f.type === 'recording.state') { announced = modelRef.current.state; optsRef.current.onState?.(f.state, f.reason); }
+              if (f.type === 'recording.state') { announced = modelRef.current.state; optsRef.current.onState?.(f.state, f.reason); if (recordingEnded(f.state)) atEnd(f.state); }
               optsRef.current.onFrame?.(f);
               bump();
             } else if (ev.type === 'closed') {
@@ -115,10 +157,10 @@ export function useTranscript(transcriptionId: string | null, opts: { lang?: str
           if (subRef.current === sub) subRef.current = null;
           setConnected(false);
         }
-        const st = modelRef.current.state;
-        if (!alive || st === 'finalized') return;
+        if (!alive || !keepsSubscribing(modelRef.current.state, waitRef.current, langRef.current)) return;
         attempt += 1;
         await sleep(Math.min(15000, 1000 * 2 ** Math.min(attempt, 4)));
+        if (!alive || !keepsSubscribing(modelRef.current.state, waitRef.current, langRef.current)) return;
       }
     })();
     return () => {
@@ -137,6 +179,8 @@ export function useTranscript(transcriptionId: string | null, opts: { lang?: str
   const setLanguage = useCallback((lang: string | null) => {
     langRef.current = lang;
     subRef.current?.setLanguage(lang);
+    pendingFollow.stop();
+    noteWait(null);
     if (!transcriptionId) return;
     const turn = ++langTurn.current;
     if (lang == null || hasLanguage(modelRef.current, lang)) {
@@ -148,18 +192,17 @@ export function useTranscript(transcriptionId: string | null, opts: { lang?: str
     const client = apiRef.current.client;
     setTranslating(true);
     setTranslateFailed(null);
-    const fetchOnce = (again: number) => client.transcriptions.transcript(transcriptionId, { lang: lang ?? undefined, ...apiRef.current.readAs, asListener: !apiRef.current.owner })
+    client.transcriptions.transcript(transcriptionId, { lang: lang ?? undefined, ...apiRef.current.readAs, asListener: !apiRef.current.owner })
       .then((snap) => {
         if (turn !== langTurn.current) return;
         modelRef.current = fromSnapshot(snap, modelRef.current);
         setShownLang(lang);
         bump();
-        if (snap.translationPending && again > 0) window.setTimeout(() => { if (turn === langTurn.current) void fetchOnce(again - 1).catch(() => {}); }, PENDING_REFETCH_MS);
-      });
-    fetchOnce(PENDING_REFETCHES)
+        heardWait(snap, lang);
+      })
       .catch(() => { if (turn === langTurn.current && lang) setTranslateFailed(lang); })
       .finally(() => { if (turn === langTurn.current) setTranslating(false); });
-  }, [bump, transcriptionId]);
+  }, [bump, transcriptionId, pendingFollow, noteWait, heardWait]);
 
   const mergeTranslations = useCallback((lang: string, made: Record<string, string>) => {
     const m = modelRef.current;
@@ -174,7 +217,8 @@ export function useTranscript(transcriptionId: string | null, opts: { lang?: str
   }, [bump]);
   const clearError = useCallback(() => setError(null), []);
 
-
   const loading = !!transcriptionId && loadedFor !== transcriptionId && !error;
-  return { model, loading, connected, error, notFound, clearError, setLanguage, mergeTranslations, translating, translateFailed, shownLang };
+  const lang = langRef.current;
+  const translationPending = wait && lang && wait.lang === lang ? stillPending(wait, lang) : null;
+  return { model, loading, connected, error, notFound, clearError, setLanguage, mergeTranslations, translating, translateFailed, shownLang, translationPending, translatedLang: translatedLang(wait, lang) };
 }

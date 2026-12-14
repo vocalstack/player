@@ -281,9 +281,56 @@ function undoesAutoFix(words: Word[], f: any): boolean {
   return changed;
 }
 
-export function applyFrame(m: Model, f: any): Model {
+export interface TranslationLinesFrame {
+  type: 'translation.lines';
+  recordingId?: string;
+  lang: string;
+  items: { sentenceId: number; text: string }[];
+}
+
+function sameCode(a: unknown, b: string | null | undefined): boolean {
+  return typeof a === 'string' && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+export function applyTranslationLines(m: Model, f: TranslationLinesFrame, shown: string | null | undefined): boolean {
+  if (!shown || !sameCode(f.lang, shown) || !Array.isArray(f.items)) return false;
+  let touched = false;
+  for (const it of f.items) {
+    if (!it || typeof it.text !== 'string' || !it.text.trim()) continue;
+    const id = typeof it.sentenceId === 'number' ? it.sentenceId : Number(it.sentenceId);
+    const s = Number.isFinite(id) ? m.sentences.get(id) : undefined;
+    if (!s) continue;
+    s.translations = { ...s.translations, [shown]: it.text };
+    touched = true;
+  }
+  return touched;
+}
+
+export type LineShow = 'original' | 'translated' | 'waiting' | 'none';
+
+export function lineShow(r: Pick<Row, 'translations' | 'language' | 'text'>, lang: string | null | undefined, rowLang: string | null | undefined, unclear: boolean, translated: boolean): LineShow {
+  if (!lang) return 'original';
+  if (r.translations[lang] && r.language !== lang) return 'translated';
+  if (unclear || !rowLang || sameLang(rowLang, lang) || !r.text.trim()) return 'original';
+  return translated ? 'none' : 'waiting';
+}
+
+export function skeletonBars(text: string, perLine = 64): number[] {
+  const n = Math.max(1, text.trim().length);
+  const lines = Math.min(4, Math.ceil(n / perLine));
+  const out: number[] = [];
+  for (let i = 0; i < lines - 1; i++) out.push(i % 2 ? 88 : 96);
+  const rest = n - (lines - 1) * perLine;
+  out.push(Math.max(24, Math.min(96, Math.round((rest / perLine) * 100))));
+  return out;
+}
+
+export function applyFrame(m: Model, f: any, shown?: string | null): Model {
   delete m.numbers;
   switch (f.type) {
+    case 'translation.lines':
+      applyTranslationLines(m, f as TranslationLinesFrame, shown);
+      break;
     case 'transcript.committed': {
       const seg = f.segment;
       const prev = m.segments.get(seg.seq);

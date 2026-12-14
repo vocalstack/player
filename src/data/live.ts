@@ -6,6 +6,10 @@ export function isLiveTranscription(t: Pick<Transcription, 'live' | 'state'> | n
   return !!t && !!t.live && LIVE_STATES.includes(t.state);
 }
 
+export function isFileSource(s: { job?: unknown; transcription?: { live?: boolean | null } | null } | null | undefined): boolean {
+  return !!s?.job && !s.transcription?.live;
+}
+
 export function streamOffsetS(ingest: { mediaAt?: string | null; streamStartedAt?: string | null } | null | undefined): number {
   if (!ingest?.mediaAt || !ingest.streamStartedAt) return 0;
   const s = (Date.parse(ingest.mediaAt) - Date.parse(ingest.streamStartedAt)) / 1000;

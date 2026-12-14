@@ -9,6 +9,7 @@ import { confClass, fixedSlots, lane, speakerInitial, speakerNumber, speakerLabe
 import { audioClipUrl, type MediaCred } from '../core/audio';
 import { comingLines, keepsPolling, KICK_GRACE_MS, kickRefused, listPollMs, readingInProgress } from '../core/voiceRetry';
 import { archiveClips, missingClips, readCursor, readTokens, trackFor, type ReadPos, type VoiceTrackRow } from '../core/voiceplayer';
+import { selectionAsk } from '../core/voiceAsk';
 import { TX_FORMATS } from '../data/tx';
 import { ExportStudio, choiceFor, kindFor, readExportPrefs, tabOf, type ExportChoice, type ExportKind, type ExportSpeakersOpt, type ExportTab, type ExportTextKind } from './ExportStudio';
 import { describe, useAsync, type ErrorLike } from '../data/transcript';
@@ -788,8 +789,10 @@ function rememberVoiceList(v: VoiceList) {
   while (VOICE_LISTS.size > 24) VOICE_LISTS.delete(VOICE_LISTS.keys().next().value!);
 }
 
-export function useArchiveVoice({ transcriptionId, lang, ended, cred, pickedVoice, sentenceIds, consent = true }: {
+export function useArchiveVoice({ transcriptionId, lang, ended, cred, pickedVoice, sentenceIds, consent = true, file = false, wants = false }: {
   consent?: boolean;
+  file?: boolean;
+  wants?: boolean;
   transcriptionId: string | null;
   lang: string | null;
   ended: boolean;
@@ -864,7 +867,7 @@ export function useArchiveVoice({ transcriptionId, lang, ended, cred, pickedVoic
     if (prev && prev.key === key && Math.abs(prev.near - target) < 12 && Date.now() - prev.at < 60_000) return;
     kicked.current = { key, near: target, at: Date.now() };
     setKick({ key, at: Date.now(), error: null });
-    const body: { langs: string[]; near: number; voices?: 'synthetic'; consent?: boolean } = synthetic ? { langs: [lang], near: target, voices: 'synthetic' } : { langs: [lang], near: target, consent };
+    const body = selectionAsk({ lang, ended: true, file, synthetic, consent, near: target });
     void apiFetch(api, `/v1/transcriptions/${transcriptionId}/voice`, { method: 'POST', body })
       .then(async (r) => {
         if (r.ok) { reloadRef.current(); return; }
@@ -875,6 +878,18 @@ export function useArchiveVoice({ transcriptionId, lang, ended, cred, pickedVoic
       })
       .catch(() => { kicked.current = null; });
   }, [ended, transcriptionId, lang, renderVoiceId, near, missing, api, consent, synthetic]);
+  const finishAsked = useRef(new Set<string>());
+  useEffect(() => {
+    if (ended || !wants || !transcriptionId || !lang) return;
+    const body = selectionAsk({ lang, ended: false, file, synthetic, consent });
+    if (!body) return;
+    const k = `${transcriptionId}|${lang}`;
+    if (finishAsked.current.has(k)) return;
+    finishAsked.current.add(k);
+    void apiFetch(api, `/v1/transcriptions/${transcriptionId}/voice`, { method: 'POST', body })
+      .then((r) => { if (!r.ok && !kickRefused(r.status)) finishAsked.current.delete(k); })
+      .catch(() => { finishAsked.current.delete(k); });
+  }, [ended, wants, file, transcriptionId, lang, api, consent, synthetic]);
   const [graceN, setGraceN] = useState(0);
   const kickedAgo = kickHere && !kickHere.error ? Date.now() - kickHere.at : null;
   useEffect(() => {

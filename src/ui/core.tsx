@@ -11,7 +11,7 @@ import { clock } from '../core/format';
 import { describe, useAsync, type ErrorLike } from '../data/transcript';
 import { usePlayerApi } from '../data/context';
 import { strings } from '../data/i18n';
-import { confClass, fixedSlots, lane, newSpeakerRows, sameLang, speakerInitial, speakerLabel, speakerLook, type Model, type Row, type Word } from '../core/transcript';
+import { confClass, fixedSlots, lane, lineShow, newSpeakerRows, sameLang, skeletonBars, speakerInitial, speakerLabel, speakerLook, type Model, type Row, type Word } from '../core/transcript';
 import { ClockMedia, mediaKey } from '../core/clockMedia';
 import { ClipQueue, newMediaElement, originalLines, readCursor, readsAllOriginal, voicedLines, VoiceNotStarted, type ReadPos, type VoiceClip } from '../core/voiceplayer';
 import { placePosition, snapPosition, type PlayPos } from '../core/playPosition';
@@ -1030,7 +1030,8 @@ export function VoiceCloningMark() {
   return <span title="A voice is being cloned" aria-label="A voice is being cloned" style={{ position: 'absolute', top: -4, right: -4, width: 17, height: 17, borderRadius: '50%', background: 'var(--vs-surface-raised, #1b1e2e)', boxShadow: '0 0 0 2px var(--vs-surface, #12141f)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Spinner size={11} color="var(--brand)" track="var(--fill-12)" sw={1.6} /></span>;
 }
 
-export function useTxVoice({ transcriptionId, model, rows, lenS, ended, cred, langs, srcLang, canTranslate, pickedLang, setPickedLang, side, hearOriginal = false, timed = false, stockVoices = false, stickyPicker = false, pickerBusy = null, consent = true, cloneIfOffered = false, originalSrc, originalOffset = 0, kept = null, hostVoices = false, allClones = false, cloneReady = null }: {
+export function useTxVoice({ transcriptionId, model, rows, lenS, ended, cred, langs, srcLang, canTranslate, pickedLang, setPickedLang, side, hearOriginal = false, timed = false, stockVoices = false, stickyPicker = false, pickerBusy = null, consent = true, cloneIfOffered = false, originalSrc, originalOffset = 0, kept = null, hostVoices = false, allClones = false, cloneReady = null, file = false }: {
+  file?: boolean;
   cloneReady?: CloneReady | null;
   kept?: KeptView | null;
   hostVoices?: boolean;
@@ -1096,7 +1097,7 @@ export function useTxVoice({ transcriptionId, model, rows, lenS, ended, cred, la
   const speakHere = canSpeak && !hearOriginal;
   const sameHere = useMemo(() => originalLines(rows, lang, srcLang), [rows, lang, srcLang]);
   const sentenceIds = useMemo(() => voicedLines(rows, sameHere), [rows, sameHere]);
-  const arch = useArchiveVoice({ consent: consent || hostClones, transcriptionId, lang: original || whole ? null : lang, ended, cred, pickedVoice: castKeyStr, sentenceIds: ended && speakHere ? sentenceIds : undefined });
+  const arch = useArchiveVoice({ consent: consent || hostClones, transcriptionId, lang: original || whole ? null : lang, ended, cred, pickedVoice: castKeyStr, sentenceIds: ended && speakHere ? sentenceIds : undefined, file, wants: speakHere && !!catalogue });
   const origKey = [...sameHere, ...(arch.original ?? [])].sort((a, b) => a - b).join(',');
   const origIds = useMemo(() => new Set(origKey ? origKey.split(',').map(Number) : []), [origKey]);
   const origSrc = originalSrc !== undefined ? originalSrc : transcriptionId && ended ? deliveryAudioUrl(playerApi.origin, transcriptionId, cred) : null;
@@ -1366,7 +1367,7 @@ interface RowActs {
 
 interface TxRowProps {
   model: Model; next: Row | undefined; r: Row; i: number; on: boolean; held: boolean; t: number; clipPos: ReadPos | null; wordSync: boolean; playing: boolean;
-  fixing: boolean; dim: number; hovered: boolean; warm: boolean; lang: string | null; hitTerms: string; applied?: Correction[]; fixed?: Set<string>;
+  fixing: boolean; dim: number; hovered: boolean; warm: boolean; lang: string | null; translated: boolean; hitTerms: string; applied?: Correction[]; fixed?: Set<string>;
   listener: boolean; desk: boolean; showLabels: boolean; marks: boolean; fixBadges: boolean; fixMode: boolean; wordHl: boolean; canSeekWord: boolean; arrives: boolean;
   has: { fixOpen: boolean; word: boolean; fix: boolean; tap: boolean }; act: RowActs;
   unclearAs: 'none' | 'closed' | 'open' | 'hidden'; tapUnclear: boolean;
@@ -1380,7 +1381,7 @@ const sameRow = (a: TxRowProps, b: TxRowProps) => {
   return true;
 };
 
-const TxRow = memo(function TxRow({ arrives, model, next, r, i, on, held, t, clipPos, wordSync, playing, fixing, dim, hovered, warm, lang, hitTerms: hitKey, applied, fixed, listener, desk, showLabels, marks, fixBadges, fixMode, wordHl, canSeekWord, has, act, unclearAs, tapUnclear }: TxRowProps) {
+const TxRow = memo(function TxRow({ arrives, model, next, r, i, on, held, t, clipPos, wordSync, playing, fixing, dim, hovered, warm, lang, translated, hitTerms: hitKey, applied, fixed, listener, desk, showLabels, marks, fixBadges, fixMode, wordHl, canSeekWord, has, act, unclearAs, tapUnclear }: TxRowProps) {
   const hitTerms = hitKey ? hitKey.split(' ') : [];
   const unclear = unclearAs === 'closed';
   const onFixOpen = has.fixOpen ? act.fixOpen : undefined;
@@ -1395,15 +1396,17 @@ const TxRow = memo(function TxRow({ arrives, model, next, r, i, on, held, t, cli
   const who = speakerLabel(model, r.speaker);
   const look = speakerLook(model, r.speaker);
   const ln = look.lane;
-  const tr = lang && r.translations[lang] && r.language !== lang ? r.translations[lang] : null;
   const rowLang = r.language || model.segments.values().next().value?.language || null;
-  const pending = !!lang && !tr && !unclear && !!rowLang && !sameLang(rowLang, lang) && !!r.text.trim();
-  const alt = !!tr || pending;
+  const show = lineShow(r, lang, rowLang, unclear, translated);
+  const tr = show === 'translated';
+  const pending = show === 'waiting' || show === 'none';
+  const gap = show === 'none';
+  const alt = tr || pending;
   const words = useMemo(() => lineWords(next ? [r, next] : [r], 0, lang), [r, next, lang]);
   const spokenWord = held && !wordSync && clipPos ? readCursor(words.map((w) => ({ t: w.text, sp: ' ' })), clipPos) : null;
   if (unclearAs === 'hidden') return <div data-tx-row={i} data-sentence={r.sentenceId} style={{ height: 0, overflow: 'hidden' }} />;
   return (
-    <div data-tx-row={i} data-sentence={r.sentenceId} className={`txline${warm || pending ? ' txline--warm' : ''}${fixing ? ' txline--fixing' : ''}`} aria-current={fixing || undefined} style={!has.tap || (unclear && !tapUnclear) ? { opacity: dim, cursor: 'default' } : { opacity: dim }} onClick={unclear && !tapUnclear ? undefined : tapRow} onMouseEnter={desk && onFixOpen ? () => act.hover(r.id) : undefined} onMouseLeave={desk && onFixOpen ? () => act.hover(null) : undefined}>
+    <div data-tx-row={i} data-sentence={r.sentenceId} className={`txline${(warm || pending) && !gap ? ' txline--warm' : ''}${fixing ? ' txline--fixing' : ''}`} aria-current={fixing || undefined} style={!has.tap || (unclear && !tapUnclear) ? { opacity: dim, cursor: 'default' } : { opacity: dim }} onClick={unclear && !tapUnclear ? undefined : tapRow} onMouseEnter={desk && onFixOpen ? () => act.hover(r.id) : undefined} onMouseLeave={desk && onFixOpen ? () => act.hover(null) : undefined}>
       <div className="txline__meta">
         {showLabels && r.speaker >= 0 && !unclear ? (
           <>
@@ -1425,6 +1428,11 @@ const TxRow = memo(function TxRow({ arrives, model, next, r, i, on, held, t, cli
         <div className="line__noise" role={r.suppressed ? undefined : 'button'} title={r.suppressed ? undefined : 'Show what was captured so it can be corrected'} style={r.suppressed ? undefined : { cursor: 'pointer' }} onClick={r.suppressed ? undefined : (e) => { e.stopPropagation(); act.unclear(i); }}>
           <span className={`noisebars${on ? ' is-playing' : ''}`} aria-hidden="true">{[40, 75, 55, 90, 45, 70, 35].map((h, k) => <span key={k} style={{ height: `${h}%` }} />)}</span>
           Audio unclear
+        </div>
+      ) : gap ? (
+        <div className="txline__text txskel__text">
+          {skeletonBars(r.text).map((w, j) => <span key={j} className="txskel__bar" aria-hidden="true" style={{ width: `${w}%`, '--i': j } as React.CSSProperties} />)}
+          <span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>No translation</span>
         </div>
       ) : (
       <div className="txline__text">
@@ -1478,7 +1486,7 @@ function TxSkeleton() {
     </>
   );
 }
-export function TxLines({ model, rows, player, fixed, applied, onFixOpen, onWord, onFix, fixMode, fixingId, marks = true, fixBadges = true, tail, tailFg, loading, running, desk, feedRef, listener, showLabels, find, findOpen, lang, warm, onVisible, wordHl = true, tapUnclear = true, tap = true }: { tapUnclear?: boolean; tap?: boolean; model: Model; rows: Row[]; player: TxPlayer; fixed?: Set<string>; applied?: Correction[]; onFixOpen?: (r: Row, hist: boolean) => void; onWord?: (r: Row, w: Word) => void; onFix?: (r: Row) => void; fixMode?: boolean; fixingId?: string | null; marks?: boolean; fixBadges?: boolean; tail: string; tailFg: string; loading?: boolean; running?: boolean; desk: boolean; feedRef: React.RefObject<HTMLDivElement>; listener?: boolean; showLabels: boolean; find?: string; findOpen?: boolean; lang?: string | null ; warm?: boolean; onVisible?: (ids: number[]) => void; wordHl?: boolean }) {
+export function TxLines({ model, rows, player, fixed, applied, onFixOpen, onWord, onFix, fixMode, fixingId, marks = true, fixBadges = true, tail, tailFg, loading, running, desk, feedRef, listener, showLabels, find, findOpen, lang, translated = false, warm, onVisible, wordHl = true, tapUnclear = true, tap = true }: { translated?: boolean; tapUnclear?: boolean; tap?: boolean; model: Model; rows: Row[]; player: TxPlayer; fixed?: Set<string>; applied?: Correction[]; onFixOpen?: (r: Row, hist: boolean) => void; onWord?: (r: Row, w: Word) => void; onFix?: (r: Row) => void; fixMode?: boolean; fixingId?: string | null; marks?: boolean; fixBadges?: boolean; tail: string; tailFg: string; loading?: boolean; running?: boolean; desk: boolean; feedRef: React.RefObject<HTMLDivElement>; listener?: boolean; showLabels: boolean; find?: string; findOpen?: boolean; lang?: string | null ; warm?: boolean; onVisible?: (ids: number[]) => void; wordHl?: boolean }) {
   const { playing, engaged, t, idx, seekN, wordSync, clipPos, voicePos } = player;
   const arrivals = useMemo(() => newSpeakerRows(rows, model.returning), [rows, model.returning]);
   useDragScroll(true, feedRef);
@@ -1633,7 +1641,7 @@ export function TxLines({ model, rows, player, fixed, applied, onFixOpen, onWord
         const fixing = !!fixingId && fixingId === r.id;
         const dim = needle && !r.text.toLowerCase().includes(needle) && !(lang && r.translations[lang]?.toLowerCase().includes(needle)) ? 0.22 : !engaged || i <= idx || fixing ? 1 : 0.38;
         return (
-          <TxRow key={r.id} tapUnclear={tapUnclear} unclearAs={unclearGroup[i] == null ? 'none' : openUnclear.has(unclearGroup[i]!) ? 'open' : unclearGroup[i] === r.id ? 'closed' : 'hidden'} arrives={arrivals.has(i)} model={model} next={rows[i + 1]} r={r} i={i} on={on} held={held} t={held ? t : 0} clipPos={held ? heard ?? clipPos ?? null : null} wordSync={wordSync && !heard} playing={playing} fixing={fixing} dim={dim} hovered={hovId === r.id} warm={!!warm} lang={lang ?? null} hitTerms={hitKey} applied={applied} fixed={fixed} listener={!!listener} desk={desk} showLabels={showLabels} marks={marks} fixBadges={fixBadges} fixMode={!!fixMode} wordHl={wordHl} canSeekWord={!!player.seekWord} has={has} act={act} />
+          <TxRow key={r.id} tapUnclear={tapUnclear} unclearAs={unclearGroup[i] == null ? 'none' : openUnclear.has(unclearGroup[i]!) ? 'open' : unclearGroup[i] === r.id ? 'closed' : 'hidden'} arrives={arrivals.has(i)} model={model} next={rows[i + 1]} r={r} i={i} on={on} held={held} t={held ? t : 0} clipPos={held ? heard ?? clipPos ?? null : null} wordSync={wordSync && !heard} playing={playing} fixing={fixing} dim={dim} hovered={hovId === r.id} warm={!!warm} lang={lang ?? null} translated={translated} hitTerms={hitKey} applied={applied} fixed={fixed} listener={!!listener} desk={desk} showLabels={showLabels} marks={marks} fixBadges={fixBadges} fixMode={!!fixMode} wordHl={wordHl} canSeekWord={!!player.seekWord} has={has} act={act} />
         );
       })}
       {loading && !rows.length

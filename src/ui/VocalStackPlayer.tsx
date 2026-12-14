@@ -36,7 +36,7 @@ import { downloadVoiceTrack, exportTranscript, jobLengthS, progressOf, rowStatus
 import { ytIdOf } from '../core/youtube';
 import { subtitleShown } from '../core/readalong';
 import { fromStream, spanGaps, toStream } from '../core/streamTime';
-import { PlayerApiProvider, isLiveTranscription, isRtmp, useApi, useMediaToken, useSource, withMedia, type Listen, type PlayerApi, type PlayerSource as LoadedSource, type TokenSource } from '../data/context';
+import { PlayerApiProvider, isFileSource, isLiveTranscription, isRtmp, useApi, useMediaToken, useSource, withMedia, type Listen, type PlayerApi, type PlayerSource as LoadedSource, type TokenSource } from '../data/context';
 import { SideFrame, SidePanels, useSideTabs } from './SideColumn';
 import { ExportPanel, LiveVideo, SummaryPanel, shareLink, summaryOf, TabBar, Toast, useSummaryIn, useViewportTranslation, type TabSpec } from './shared';
 import { PUB_SIDE, TxFind, TxLines, YtFollow, lineEnd, lineWords, pictureT, spokenWordOf, useDuck, useFindPull, useFlash, useTxPlayer, useTxVoice, useYtLead } from './core';
@@ -312,7 +312,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   }, [askLang, labelsPref, wordsPref, ccOn, speakOn, cloneOn, removeBg, shared]);
   useEffect(() => { if (shared && !shared.allowTranslate && askLang) setTxLang(null); }, [shared, askLang]);
   const [pushedSealed, setPushedSealed] = useState<ReadonlySet<string>>(() => new Set());
-  const { model, loading: txLoading, error: subError, clearError, setLanguage, mergeTranslations, translating, translateFailed, shownLang } = useTranscript(transcriptionId, {
+  const { model, loading: txLoading, error: subError, clearError, setLanguage, mergeTranslations, translating, translateFailed, shownLang, translatedLang: doneLang } = useTranscript(transcriptionId, {
     lang: null,
     onFrame: (f) => { if (f.type === 'recording.media' && f.state === 'sealed' && typeof f.kind === 'string') setPushedSealed((s) => (s.has(f.kind) ? s : new Set(s).add(f.kind))); if (f.type === 'job.progress') setLive({ state: f.state, processedS: f.processedS ?? 0, totalS: f.totalS ?? null, segmentsDone: f.segmentsDone ?? 0, segmentsTotal: f.segmentsTotal ?? null, pct: f.pct ?? 0, error: f.error ?? null }); },
   });
@@ -385,7 +385,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   const speechUrl = locked && removeBg && !!shared?.allowDownload && !!transcriptionId && (!running || !!audioUrl) ? backgroundAudioUrl(api.origin, transcriptionId, api.cred, 'speech') : null;
   const origBySpeech = !!speechUrl && originalSound(removeBg, speechState) === 'speech';
   const langBusyRef = useRef<string | null>(null);
-  const voice = useTxVoice({ transcriptionId, model, rows, lenS, ended: !!transcriptionId && !running, cred: api.cred, langs, srcLang: langCode, canTranslate: !!shared?.allowTranslate, pickedLang: txLang, setPickedLang: setTxLang, side: desk && !full ? PUB_SIDE : undefined, hearOriginal, timed: videoLed || !!audioUrl, stockVoices: locked && !cloning, consent: cloning, cloneIfOffered: cloneOn, stickyPicker: locked, pickerBusy: langBusyRef.current, originalSrc: origBySpeech ? speechUrl : audioUrl, originalOffset: !origBySpeech && sourceAudio ? shared?.job?.crop?.startS ?? 0 : 0 });
+  const voice = useTxVoice({ transcriptionId, model, rows, lenS, ended: !!transcriptionId && !running, cred: api.cred, langs, srcLang: langCode, canTranslate: !!shared?.allowTranslate, pickedLang: txLang, setPickedLang: setTxLang, side: desk && !full ? PUB_SIDE : undefined, hearOriginal, timed: videoLed || !!audioUrl, stockVoices: locked && !cloning, consent: cloning, cloneIfOffered: cloneOn, stickyPicker: locked, pickerBusy: langBusyRef.current, originalSrc: origBySpeech ? speechUrl : audioUrl, originalOffset: !origBySpeech && sourceAudio ? shared?.job?.crop?.startS ?? 0 : 0, file: isFileSource(shared) });
   useEffect(() => { if (voice.hasClone && transcriptionId) setClonedTx(transcriptionId); }, [voice.hasClone, transcriptionId]);
   const langSent = useRef<string | null>(null);
   useEffect(() => { if (!transcriptionId || langSent.current === askLang) return; langSent.current = askLang; setLanguage(askLang); }, [askLang, transcriptionId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -913,7 +913,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
     </div>
   );
   const gonePanel = gone && <div className="hint" style={{ padding: '30px 20px', textAlign: 'center', fontSize: 13 }}>This link is no longer shared. Ask the person who sent it for a new one.</div>;
-  const lines = <TxLines tapUnclear={listening} tap={listening} model={model} rows={rows} player={listening ? shown : { ...shown, engaged: false, playRow: player.seekRow }} tail={tail} tailFg={tailFg} loading={txLoading} running={running} desk={desk} feedRef={feedRef} listener showLabels={labelsOn} find={findQ} findOpen={!desk && find} lang={feedLang} warm={warm} onVisible={onVisible} wordHl={wordsOn} />;
+  const lines = <TxLines tapUnclear={listening} tap={listening} model={model} rows={rows} player={listening ? shown : { ...shown, engaged: false, playRow: player.seekRow }} tail={tail} tailFg={tailFg} loading={txLoading} running={running} desk={desk} feedRef={feedRef} listener showLabels={labelsOn} find={findQ} findOpen={!desk && find} lang={feedLang} translated={!!feedLang && doneLang === feedLang} warm={warm} onVisible={onVisible} wordHl={wordsOn} />;
   const toast = <Toast error={error ?? subError ?? (voiceFailed && full ? null : player.error) ?? voice.error} onClose={() => { setError(null); clearError(); player.clearError(); voice.clearError(); }} />;
   const langInfo = langCode ? langs?.languages.find((l) => l.code === langCode) : null;
   const langLine = langCode ? `${langInfo?.flag ? `${langInfo.flag} ` : ''}${langInfo?.name ?? langCode.toUpperCase()}` : null;
