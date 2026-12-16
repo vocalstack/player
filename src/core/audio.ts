@@ -225,7 +225,7 @@ export type MediaRetry = 'reload' | 'later' | 'fail';
 
 export function afterMediaError(p: { probe: AudioProbe; code: number; recent: number; max: number }): MediaRetry {
   if (p.recent >= p.max) return 'fail';
-  if (p.probe.reachable) return p.code === 2 ? 'reload' : 'fail';
+  if (p.probe.reachable) return p.code === 2 || (p.code === 4 && p.recent === 0) ? 'reload' : 'fail';
   if (p.probe.why && !p.probe.why.permanent) return 'later';
   return 'fail';
 }

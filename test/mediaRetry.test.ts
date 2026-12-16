@@ -12,9 +12,14 @@ test('a media error while the API still redirects to the file reloads at once (a
   assert.equal(afterMediaError({ code: 2, probe: ok, recent: 3, max: 4 }), 'reload');
 });
 
-test('a decode or format error is not a stale address: it fails at once, as before', () => {
+test('a decode error is not a stale address: it fails at once, as before', () => {
   assert.equal(afterMediaError({ code: 3, probe: ok, recent: 0, max: 4 }), 'fail');
-  assert.equal(afterMediaError({ code: 4, probe: ok, recent: 0, max: 4 }), 'fail');
+  assert.equal(afterMediaError({ code: 3, probe: ok, recent: 3, max: 4 }), 'fail');
+});
+
+test('a file the API now hands out that would not open is tried once more (the copy it pointed at was just replaced), then fails', () => {
+  assert.equal(afterMediaError({ code: 4, probe: ok, recent: 0, max: 4 }), 'reload');
+  assert.equal(afterMediaError({ code: 4, probe: ok, recent: 1, max: 4 }), 'fail');
 });
 
 test('a passing refusal waits and retries; a lasting one, an unexplained one or too many tries fails', () => {
