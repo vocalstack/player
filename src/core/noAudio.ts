@@ -15,9 +15,11 @@ export function recordingAudio(rec: AudioFacts | null | undefined, lines: number
   return { none: true, message: noAudioMessage(i?.error) };
 }
 
+const OPENER = /^(?:This|That|The|There|These|It|An?|No|Nothing|Your|We|Our|Only|Sorry)\b/;
+
 export function noAudioMessage(reason?: string | null): string {
   const r = (reason ?? '').trim().replace(/\.$/, '');
-  return r ? `No audio was recorded: ${r[0].toLowerCase()}${r.slice(1)}.` : 'No audio was recorded: the recording ended before any audio arrived.';
+  return r ? `No audio was recorded: ${OPENER.test(r) ? `${r[0].toLowerCase()}${r.slice(1)}` : r}.` : 'No audio was recorded: the recording ended before any audio arrived.';
 }
 
 export function isNotCaptured(message?: string | null): boolean {
