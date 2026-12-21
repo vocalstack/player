@@ -35,6 +35,10 @@ export function rowStatusOf(state: TranscriptionJob['state'] | undefined | null)
   }
 }
 
+export function linkFailure(job: Pick<TranscriptionJob, 'error' | 'errorCode'> | null | undefined): string | null {
+  return /^(?:link_|file_unreadable$)/.test(job?.errorCode ?? '') ? job?.error?.trim() || null : null;
+}
+
 export function progressOf(job: TranscriptionJob | null): TxProgress | null {
   if (!job) return null;
   if (!job.progress) return job.state ? { state: job.state, processedS: 0, totalS: null, segmentsDone: 0, segmentsTotal: null, pct: 0, error: job.error ?? null } : null;
