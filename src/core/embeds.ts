@@ -18,6 +18,7 @@ export function vimeoIds(raw: string): { id: string; h: string | null } | null {
   const x = u(raw);
   if (!x) return null;
   const parts = x.pathname.split('/').filter(Boolean);
+  if (/^player\.vimeo\.com$/i.test(x.hostname) && /^(external|progressive_redirect)$/.test(parts[0] ?? '')) return null;
   const at = parts.map((p, i) => (/^\d+$/.test(p) ? i : -1)).filter((i) => i >= 0).pop();
   if (at == null) return null;
   const next = parts[at + 1];

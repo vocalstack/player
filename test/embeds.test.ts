@@ -7,6 +7,11 @@ test('embed ids come out of site links', () => {
   assert.equal(loomId('https://www.loom.com/share/my-talk-29a5fc11a57846f5ab5a81ef1e24e16d?sid=1'), '29a5fc11a57846f5ab5a81ef1e24e16d');
   assert.deepEqual(vimeoIds('https://vimeo.com/123456/abcdef1234'), { id: '123456', h: 'abcdef1234' });
   assert.deepEqual(vimeoIds('https://vimeo.com/channels/staffpicks/987'), { id: '987', h: null });
+  assert.deepEqual(vimeoIds('https://player.vimeo.com/video/123456?h=abcdef1234'), { id: '123456', h: 'abcdef1234' });
+  for (const file of ['https://player.vimeo.com/progressive_redirect/playback/860123788/rendition/720p/file.mp4?loc=external&signature=ab12', 'https://player.vimeo.com/external/441865141.hd.mp4?s=ab12']) {
+    assert.equal(vimeoIds(file), null, 'a file link an owner copied is a file, not a page to show');
+    assert.equal(embedUrl(file, { t: 0 } as Parameters<typeof embedUrl>[1]), null);
+  }
   assert.equal(dailymotionId('https://www.dailymotion.com/video/x8abc12_some-title'), 'x8abc12');
   assert.equal(dailymotionId('https://dai.ly/x8abc12'), 'x8abc12');
   assert.deepEqual(twitchTarget('https://www.twitch.tv/videos/v123'), { video: '123' });
