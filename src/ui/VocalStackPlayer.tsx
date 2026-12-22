@@ -334,6 +334,13 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
     const h = window.setTimeout(() => { storeReads.current += 1; props.reread(); }, storeReads.current === 0 ? 0 : 5000);
     return () => window.clearTimeout(h);
   }, [unstored, live?.state, shared]); // eslint-disable-line react-hooks/exhaustive-deps
+  const failReads = useRef(0);
+  useEffect(() => {
+    if (rowStatusOf(live?.state) !== 'failed') { failReads.current = 0; return; }
+    if (settled || failReads.current >= 3) return;
+    const h = window.setTimeout(() => { failReads.current += 1; props.reread(); }, failReads.current === 0 ? 0 : 3000);
+    return () => window.clearTimeout(h);
+  }, [settled, live?.state, shared]); // eslint-disable-line react-hooks/exhaustive-deps
   const liveTx = !!txn?.live;
   const txLive = liveTx && isLiveTranscription(txn) && !['ended', 'processing', 'finalized'].includes(model.state);
   const wasLive = useRef(txLive);
