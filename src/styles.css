@@ -799,8 +799,11 @@
 .vsp .gfull__sub>div>span:not(.gfull__spin){position:relative}
 .vsp .gfull__subback{position:absolute;top:0;left:0;right:0;opacity:.9;pointer-events:none}
 .vsp .gfull__subback>span{color:transparent;background:#000}
-.vsp .gfull__subruler{position:absolute;top:0;left:0;visibility:hidden;pointer-events:none;white-space:pre}
+.vsp .gfull__sub>.gfull__subbox{width:100%}
+.vsp .gfull__subruler{position:absolute;top:0;left:0;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none;white-space:pre}
+.vsp .gfull__subruler>div{position:absolute;top:0;left:0}
 .vsp .gfull__sub b{font-weight:700}
+.vsp .gfull__sub [dir=rtl]>b{display:inline-block}
 .vsp .gfull__sub>.gfull__wait{display:flex;align-items:center;gap:10px;max-height:none;padding:8px 16px;border-radius:999px;background:rgba(0,0,0,.72);font-size:15px;font-weight:500;line-height:1.3;color:rgba(238,240,248,.92)}
 .vsp .gfull--desk .gfull__sub>.gfull__wait{font-size:clamp(16px,1.2vw,22px);padding:10px 20px}
 .vsp .gfull__spin{flex:none;box-sizing:border-box;width:1em;height:1em;border-radius:50%;border:2px solid rgba(238,240,248,.25);border-top-color:currentColor;animation:vs-spin .7s linear infinite}

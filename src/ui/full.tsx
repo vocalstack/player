@@ -6,7 +6,7 @@ import { D, Icon, Logo, Mark, PauseGlyph, PlayGlyph, SITE } from '../ds/Icons';
 import { qrSvgUrl } from '../core/qr';
 import { shareLink } from './shared';
 import { clock } from '../core/format';
-import { cueAt, growingCues, subtitleCues, type Cue } from '../core/subtitleCues';
+import { cueAt, cueWord, growingCues, subtitleCues, textDir, type Cue } from '../core/subtitleCues';
 
 const HINT_CODES = ['es', 'fr', 'ro', 'ja', 'pt'];
 
@@ -485,21 +485,27 @@ export function FullVideo({ topLeft, modal, compact = false, noFull = false, pag
   const [subCues, setSubCues] = useState<{ text: string; cues: Cue[] } | null>(null);
   const subSplit = useRef<() => void>(() => {});
   subSplit.current = () => {
-    const box = subBox.current, ruler = subRuler.current, frame = box?.parentElement;
-    if (!box || !ruler || !frame || !sub) return;
-    const f = getComputedStyle(frame), most = getComputedStyle(box).maxWidth;
-    const room = frame.clientWidth - parseFloat(f.paddingLeft) - parseFloat(f.paddingRight);
+    const box = subBox.current, ruler = subRuler.current;
+    if (!box || !ruler || !sub) return;
     const pad = getComputedStyle(box.querySelector(':scope>span') ?? box);
-    const max = (most.endsWith('px') ? Math.min(room, parseFloat(most)) : room) - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight) - 1;
-    const wide = (el: Element | null | undefined) => el?.getBoundingClientRect().width ?? 0;
+    const pads = parseFloat(pad.paddingLeft) + parseFloat(pad.paddingRight);
+    const max = (box.clientWidth - pads) * 0.995 - 1;
+    const scale = box.getBoundingClientRect().width / box.offsetWidth || 1;
+    const wide = (el: Element | null | undefined) => (el?.getBoundingClientRect().width ?? 0) / scale;
     const gap = wide(ruler.querySelector('[data-gap]'));
-    const widths = Array.from(ruler.querySelectorAll('[data-w]'), wide);
-    const cues = (pos.live ? growingCues : subtitleCues)(sub.words.map((w) => w.t), { widths, gap, max, lead: wide(ruler.querySelector('[data-who]')) });
+    const rtl = textDir(subText) === 'rtl';
+    const widths = Array.from(ruler.querySelectorAll('[data-w]'), (el) => wide(el) + (rtl && /[\p{Script=Latin}\d]/u.test(el.textContent ?? '') ? 2 * pads : 0));
+    const gaps = sub.words.map((w) => (/\s$/.test(w.sp) ? gap : 0));
+    const cues = (pos.live ? growingCues : subtitleCues)(sub.words.map((w) => w.t + w.sp.trimEnd()), { widths, gaps, max, lead: wide(ruler.querySelector('[data-who]')) });
     setSubCues((was) => (was && was.text === subText && JSON.stringify(was.cues) === JSON.stringify(cues) ? was : { text: subText, cues }));
   };
-  const cue = sub && subCues?.text === subText ? cueAt(subCues.cues, sub.cursor ?? (pos.live ? sub.words.length : 0)) : undefined;
+  const subHeld = useRef<{ text: string; at: number } | null>(null);
+  const subAt = sub ? cueWord(sub.words, sub.cursor, pos.live, subHeld.current?.text === subText ? subHeld.current.at : null) : null;
+  useEffect(() => { subHeld.current = subAt == null ? null : { text: subText, at: subAt }; }, [subText, subAt]);
+  const cue = subAt != null && subCues?.text === subText ? cueAt(subCues.cues, subAt) : undefined;
   const cueFrom = cue?.from ?? 0, cueTo = cue?.to ?? sub?.words.length ?? 0;
-  const cueSp = (j: number) => (j < cueTo - 1 ? sub?.words[j].sp : '');
+  const cueRows: React.CSSProperties | undefined = cue?.fits ? { whiteSpace: 'nowrap' } : undefined;
+  const cueSp = (j: number) => (j === cueTo - 1 || j + 1 === cue?.breakAt ? sub?.words[j].sp.trimEnd() : sub?.words[j].sp);
   useLayoutEffect(() => { subSplit.current(); }, [subText, sub?.who, pos.live, land, isFull]);
   useLayoutEffect(() => { subFit.current(); }, [subKey, subText, cueFrom, cueTo, land, isFull]);
   const hasSub = !wait && !!sub;
@@ -507,7 +513,7 @@ export function FullVideo({ topLeft, modal, compact = false, noFull = false, pag
     const box = subBox.current;
     if (!box || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => { subSplit.current(); subFit.current(); });
-    for (const el of [box, subRuler.current, box.parentElement]) if (el) ro.observe(el);
+    for (const el of [box, subRuler.current]) if (el) ro.observe(el);
     return () => ro.disconnect();
   }, [hasSub]);
   const [shareAt, setShareAt] = useState(true);
@@ -576,10 +582,10 @@ export function FullVideo({ topLeft, modal, compact = false, noFull = false, pag
             : <div className="gfull__sub">{wait}</div>
         ) : sub && (
           <div className="gfull__sub">
-            <div ref={subBox}>
-              <div ref={subRuler} className="gfull__subruler" aria-hidden="true"><span data-who="">{sub.who && <><b>{sub.who}:</b> </>}</span><span data-gap="">{' '}</span>{sub.words.map((w, j) => <Fragment key={j}><span data-w="">{w.t}</span>{' '}</Fragment>)}</div>
-              <div className="gfull__subback" aria-hidden="true"><span>{sub.who && cueFrom === 0 && <><b>{sub.who}:</b> </>}{sub.words.slice(cueFrom, cueTo).map((w, k) => <Fragment key={k}>{cue?.breakAt === cueFrom + k && <br />}{w.t}{cueSp(cueFrom + k)}</Fragment>)}</span></div>
-              <span>{sub.who && cueFrom === 0 && <><b style={{ color: sub.color }}>{sub.who}:</b> </>}{sub.words.slice(cueFrom, cueTo).map((w, k) => { const j = cueFrom + k; return <Fragment key={j}>{cue?.breakAt === j && <br />}<span data-said={w.dim ? undefined : ''} data-at={sub.cursor != null && j <= sub.cursor ? '' : undefined} style={w.dim ? DIM_WORD : undefined}>{w.t}{cueSp(j)}</span></Fragment>; })}</span>
+            <div ref={subBox} className="gfull__subbox">
+              <div className="gfull__subruler" aria-hidden="true"><div ref={subRuler}><span data-who="">{sub.who && <><b>{sub.who}:</b> </>}</span><span data-gap="">{' '}</span>{sub.words.map((w, j) => <Fragment key={j}><span data-w="">{w.t}{w.sp.trimEnd()}</span>{' '}</Fragment>)}</div></div>
+              <div className="gfull__subback" aria-hidden="true"><span dir={textDir(subText)} style={cueRows}>{sub.who && cueFrom === 0 && <><b>{sub.who}:</b> </>}{sub.words.slice(cueFrom, cueTo).map((w, k) => <Fragment key={k}>{cue?.breakAt === cueFrom + k && <br />}{w.t}{cueSp(cueFrom + k)}</Fragment>)}</span></div>
+              <span dir={textDir(subText)} style={cueRows}>{sub.who && cueFrom === 0 && <><b style={{ color: sub.color }}>{sub.who}:</b> </>}{sub.words.slice(cueFrom, cueTo).map((w, k) => { const j = cueFrom + k; return <Fragment key={j}>{cue?.breakAt === j && <br />}<span data-said={w.dim ? undefined : ''} data-at={sub.cursor != null && j <= sub.cursor ? '' : undefined} style={w.dim ? DIM_WORD : undefined}>{w.t}{cueSp(j)}</span></Fragment>; })}</span>
             </div>
           </div>
         )}

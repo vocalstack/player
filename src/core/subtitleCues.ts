@@ -1,7 +1,7 @@
 export const CUE_ROWS = 2;
 
-export interface Cue { from: number; to: number; breakAt: number | null }
-export interface CueMeasure { widths: number[]; gap: number; max: number; lead?: number }
+export interface Cue { from: number; to: number; breakAt: number | null; fits: boolean }
+export interface CueMeasure { widths: number[]; gaps: number[]; max: number; lead?: number }
 
 const CLOSERS = /["'”’»)\]」』]+$/u;
 const STOP = /[.!?…。！？؟۔।]$/u;
@@ -20,8 +20,12 @@ export function breakCost(words: string[], i: number): number {
 
 function widthOf(m: CueMeasure): (a: number, b: number) => number {
   const at = [0];
-  for (const w of m.widths) at.push(at[at.length - 1] + w + m.gap);
-  return (a, b) => (b > a ? at[b] - at[a] - m.gap : 0) + (a === 0 ? m.lead ?? 0 : 0);
+  m.widths.forEach((w, i) => at.push(at[i] + w + (m.gaps[i] ?? 0)));
+  return (a, b) => (b > a ? at[b] - at[a] - (m.gaps[b - 1] ?? 0) : 0) + (a === 0 ? m.lead ?? 0 : 0);
+}
+
+function cueOf(width: (a: number, b: number) => number, max: number, from: number, to: number, breakAt: number | null): Cue {
+  return { from, to, breakAt, fits: width(from, breakAt ?? to) <= max && (breakAt == null || width(breakAt, to) <= max) };
 }
 
 function twoRows(words: string[], width: (a: number, b: number) => number, max: number, a: number, b: number): { breakAt: number | null; cost: number } | null {
@@ -39,7 +43,7 @@ function twoRows(words: string[], width: (a: number, b: number) => number, max: 
 
 export function subtitleCues(words: string[], m: CueMeasure): Cue[] {
   const n = words.length;
-  if (!n || !(m.max > 0)) return [{ from: 0, to: n, breakAt: null }];
+  if (!n || !(m.max > 0)) return [{ from: 0, to: n, breakAt: null, fits: false }];
   const width = widthOf(m);
   const best: { cost: number; from: number; breakAt: number | null }[] = [{ cost: 0, from: 0, breakAt: null }];
   for (let b = 1; b <= n; b++) {
@@ -54,22 +58,23 @@ export function subtitleCues(words: string[], m: CueMeasure): Cue[] {
     best.push(pick);
   }
   const out: Cue[] = [];
-  for (let b = n; b > 0; b = best[b].from) out.unshift({ from: best[b].from, to: b, breakAt: best[b].breakAt });
+  for (let b = n; b > 0; b = best[b].from) out.unshift(cueOf(width, m.max, best[b].from, b, best[b].breakAt));
   return out;
 }
 
 export function growingCues(words: string[], m: CueMeasure): Cue[] {
   const n = words.length;
-  if (!n || !(m.max > 0)) return [{ from: 0, to: n, breakAt: null }];
+  if (!n || !(m.max > 0)) return [{ from: 0, to: n, breakAt: null, fits: false }];
   const width = widthOf(m);
   const out: Cue[] = [];
   for (let a = 0; a < n;) {
-    let b = a, row = a;
+    let b = a, row = a, second: number | null = null;
     for (let rows = 1; b < n; b++) {
       if (b === row || width(row, b + 1) <= m.max) continue;
       if (rows === CUE_ROWS) break;
       rows++;
       row = b;
+      second = b;
     }
     let to = b;
     if (b < n) {
@@ -80,10 +85,24 @@ export function growingCues(words: string[], m: CueMeasure): Cue[] {
         if (cost < low) { low = cost; to = k; }
       }
     }
-    out.push({ from: a, to, breakAt: null });
+    out.push(cueOf(width, m.max, a, to, second != null && second < to ? second : null));
     a = to;
   }
   return out;
+}
+
+export function cueWord(words: { dim: boolean }[], cursor: number | null | undefined, live: boolean, held: number | null): number | null {
+  if (cursor != null) return cursor;
+  if (words.some((w) => w.dim)) return words.map((w) => w.dim).lastIndexOf(false);
+  if (held == null) return cursor === null && !live ? 0 : null;
+  return cursor === null ? held : words.length - 1;
+}
+
+const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/gu;
+
+export function textDir(text: string): 'rtl' | 'ltr' {
+  const rtl = text.match(RTL)?.length ?? 0;
+  return rtl * 2 > (text.match(/\p{L}/gu)?.length ?? 0) ? 'rtl' : 'ltr';
 }
 
 export function cueAt(cues: Cue[], word: number): Cue | undefined {
