@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cueAt, cueWord, growingCues, subtitleCues, textDir, type Cue } from '../src/core/subtitleCues.ts';
+import { cueAt, cueWord, growingCues, subtitleCues, textDir, turnsAgainst, type Cue } from '../src/core/subtitleCues.ts';
 
 const measure = (words: string[], max: number, lead = 0) => ({ widths: words.map((w) => [...w].length), gaps: words.map(() => 1), max, lead });
 const text = (words: string[], c: Cue) => words.slice(c.from, c.to).join(' ');
@@ -118,4 +118,9 @@ test('Arabic and Hebrew read from the right, also with a foreign word first', ()
   assert.equal(textDir('שלום לכולם'), 'rtl');
   assert.equal(textDir('Am spus shalom (שלום).'), 'ltr');
   assert.equal(textDir('123, 456'), 'ltr');
+});
+
+test('a word written against the direction of its sentence is known', () => {
+  assert.ok(turnsAgainst('WhatsApp', 'rtl') && turnsAgainst('1990', 'rtl') && turnsAgainst('שלום', 'ltr') && turnsAgainst('שלום', 'ltr'));
+  assert.ok(!turnsAgainst('שלום', 'rtl') && !turnsAgainst('hello', 'ltr') && !turnsAgainst('1990', 'ltr'));
 });

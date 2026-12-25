@@ -6,7 +6,7 @@ import { D, Icon, Logo, Mark, PauseGlyph, PlayGlyph, SITE } from '../ds/Icons';
 import { qrSvgUrl } from '../core/qr';
 import { shareLink } from './shared';
 import { clock } from '../core/format';
-import { cueAt, cueWord, growingCues, subtitleCues, textDir, type Cue } from '../core/subtitleCues';
+import { cueAt, cueWord, growingCues, subtitleCues, textDir, turnsAgainst, type Cue } from '../core/subtitleCues';
 
 const HINT_CODES = ['es', 'fr', 'ro', 'ja', 'pt'];
 
@@ -314,6 +314,9 @@ export function MiniPlayer({ pos, transport, chip, voices, onShare, onFull, copi
 }
 
 const DIM_WORD: React.CSSProperties = { color: 'rgba(255,255,255,.4)' };
+const SUB_BOX: React.CSSProperties = { width: '100%' };
+const SUB_RULER: React.CSSProperties = { position: 'absolute', top: 0, left: 0, width: 0, height: 0, overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none', whiteSpace: 'pre' };
+const SUB_RULED: React.CSSProperties = { position: 'absolute', top: 0, left: 0 };
 
 export function FullVideo({ topLeft, modal, compact = false, noFull = false, page = true, picture, title, desk, pos, sub, wait, pct, mute, cc, ad, chip, transport, picker, sheet, voices, voicesBtn, sheetOpen, onShare, onSettings, paused, copied, onTouch, onClose }: { topLeft?: React.ReactNode; modal?: React.ReactNode; compact?: boolean; noFull?: boolean; page?: boolean; onTouch: () => void; onSettings?: () => void; paused?: { title: string; summary: string | null; share?: { url: (t: number | null) => string; at: number } | null } | null; voices: React.ReactNode; voicesBtn: VoicesBtn | null; picture: React.ReactNode; title: string; desk: boolean; pos: PlayerPos; sub: { who: string | null; color: string; words: { t: string; sp: string; dim: boolean }[]; cursor?: number | null } | null; wait?: React.ReactNode; pct?: number | null; mute?: { muted: boolean; onToggle: () => void }; cc?: { on: boolean; onToggle: () => void }; ad?: boolean; chip: React.ReactNode; transport: PlayerTransport; picker: React.ReactNode; sheet: React.ReactNode; sheetOpen: boolean; onShare?: () => void; copied: React.ReactNode; onClose?: () => void }) {
   const [isFull, setIsFull] = useState(() => !!fullNow());
@@ -465,16 +468,18 @@ export function FullVideo({ topLeft, modal, compact = false, noFull = false, pag
     }
     const text = box.querySelector<HTMLElement>(':scope>span');
     let cutTop = 0, cutBottom = 0;
-    if (text) {
+    if (text && room > 0) {
       const b = box.getBoundingClientRect();
+      const scale = b.height / box.offsetHeight || 1, half = (row * scale) / 2;
       const range = document.createRange();
       range.selectNodeContents(text);
       const pad = parseFloat(getComputedStyle(text).paddingBottom) || 0;
       for (const r of Array.from(range.getClientRects())) {
         if (r.height <= 0) continue;
-        if (r.bottom <= b.top + 0.5) cutTop = Math.max(cutTop, pad);
-        if (r.top < b.top - 0.5 && r.bottom > b.top + 0.5) cutTop = Math.max(cutTop, r.bottom - b.top);
-        if (r.bottom > b.bottom + 0.5 && r.top < b.bottom - 0.5) cutBottom = Math.max(cutBottom, b.bottom - r.top);
+        const mid = (r.top + r.bottom) / 2;
+        if (mid + half <= b.top + 0.5) cutTop = Math.max(cutTop, pad);
+        else if (mid < b.top) cutTop = Math.max(cutTop, pad, (mid + half - b.top) / scale);
+        if (mid > b.bottom && mid - half < b.bottom - 0.5) cutBottom = Math.max(cutBottom, (b.bottom - mid + half) / scale);
       }
     }
     const clip = cutTop || cutBottom ? `inset(${Math.ceil(cutTop)}px 0 ${Math.ceil(cutBottom)}px 0)` : '';
@@ -493,8 +498,7 @@ export function FullVideo({ topLeft, modal, compact = false, noFull = false, pag
     const scale = box.getBoundingClientRect().width / box.offsetWidth || 1;
     const wide = (el: Element | null | undefined) => (el?.getBoundingClientRect().width ?? 0) / scale;
     const gap = wide(ruler.querySelector('[data-gap]'));
-    const rtl = textDir(subText) === 'rtl';
-    const widths = Array.from(ruler.querySelectorAll('[data-w]'), (el) => wide(el) + (rtl && /[\p{Script=Latin}\d]/u.test(el.textContent ?? '') ? 2 * pads : 0));
+    const widths = Array.from(ruler.querySelectorAll('[data-w]'), (el) => wide(el) + (turnsAgainst(el.textContent ?? '', textDir(subText)) ? 2 * pads : 0));
     const gaps = sub.words.map((w) => (/\s$/.test(w.sp) ? gap : 0));
     const cues = (pos.live ? growingCues : subtitleCues)(sub.words.map((w) => w.t + w.sp.trimEnd()), { widths, gaps, max, lead: wide(ruler.querySelector('[data-who]')) });
     setSubCues((was) => (was && was.text === subText && JSON.stringify(was.cues) === JSON.stringify(cues) ? was : { text: subText, cues }));
@@ -504,6 +508,7 @@ export function FullVideo({ topLeft, modal, compact = false, noFull = false, pag
   useEffect(() => { subHeld.current = subAt == null ? null : { text: subText, at: subAt }; }, [subText, subAt]);
   const cue = subAt != null && subCues?.text === subText ? cueAt(subCues.cues, subAt) : undefined;
   const cueFrom = cue?.from ?? 0, cueTo = cue?.to ?? sub?.words.length ?? 0;
+  const subName = textDir(subText) === 'rtl' ? 'inline-block' : undefined;
   const cueRows: React.CSSProperties | undefined = cue?.fits ? { whiteSpace: 'nowrap' } : undefined;
   const cueSp = (j: number) => (j === cueTo - 1 || j + 1 === cue?.breakAt ? sub?.words[j].sp.trimEnd() : sub?.words[j].sp);
   useLayoutEffect(() => { subSplit.current(); }, [subText, sub?.who, pos.live, land, isFull]);
@@ -582,10 +587,10 @@ export function FullVideo({ topLeft, modal, compact = false, noFull = false, pag
             : <div className="gfull__sub">{wait}</div>
         ) : sub && (
           <div className="gfull__sub">
-            <div ref={subBox} className="gfull__subbox">
-              <div className="gfull__subruler" aria-hidden="true"><div ref={subRuler}><span data-who="">{sub.who && <><b>{sub.who}:</b> </>}</span><span data-gap="">{' '}</span>{sub.words.map((w, j) => <Fragment key={j}><span data-w="">{w.t}{w.sp.trimEnd()}</span>{' '}</Fragment>)}</div></div>
-              <div className="gfull__subback" aria-hidden="true"><span dir={textDir(subText)} style={cueRows}>{sub.who && cueFrom === 0 && <><b>{sub.who}:</b> </>}{sub.words.slice(cueFrom, cueTo).map((w, k) => <Fragment key={k}>{cue?.breakAt === cueFrom + k && <br />}{w.t}{cueSp(cueFrom + k)}</Fragment>)}</span></div>
-              <span dir={textDir(subText)} style={cueRows}>{sub.who && cueFrom === 0 && <><b style={{ color: sub.color }}>{sub.who}:</b> </>}{sub.words.slice(cueFrom, cueTo).map((w, k) => { const j = cueFrom + k; return <Fragment key={j}>{cue?.breakAt === j && <br />}<span data-said={w.dim ? undefined : ''} data-at={sub.cursor != null && j <= sub.cursor ? '' : undefined} style={w.dim ? DIM_WORD : undefined}>{w.t}{cueSp(j)}</span></Fragment>; })}</span>
+            <div ref={subBox} style={SUB_BOX}>
+              <div style={SUB_RULER} aria-hidden="true"><div ref={subRuler} style={SUB_RULED}><span data-who="">{sub.who && <><b>{sub.who}:</b> </>}</span><span data-gap="">{' '}</span>{sub.words.map((w, j) => <Fragment key={j}><span data-w="">{w.t}{w.sp.trimEnd()}</span>{' '}</Fragment>)}</div></div>
+              <div className="gfull__subback" aria-hidden="true"><span dir={textDir(subText)} style={cueRows}>{sub.who && cueFrom === 0 && <><b style={{ display: subName }}>{sub.who}:</b> </>}{sub.words.slice(cueFrom, cueTo).map((w, k) => <Fragment key={k}>{cue?.breakAt === cueFrom + k && <br />}{w.t}{cueSp(cueFrom + k)}</Fragment>)}</span></div>
+              <span dir={textDir(subText)} style={cueRows}>{sub.who && cueFrom === 0 && <><b style={{ color: sub.color, display: subName }}>{sub.who}:</b> </>}{sub.words.slice(cueFrom, cueTo).map((w, k) => { const j = cueFrom + k; return <Fragment key={j}>{cue?.breakAt === j && <br />}<span data-said={w.dim ? undefined : ''} data-at={sub.cursor != null && j <= sub.cursor ? '' : undefined} style={w.dim ? DIM_WORD : undefined}>{w.t}{cueSp(j)}</span></Fragment>; })}</span>
             </div>
           </div>
         )}

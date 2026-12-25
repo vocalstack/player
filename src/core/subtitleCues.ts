@@ -105,6 +105,10 @@ export function textDir(text: string): 'rtl' | 'ltr' {
   return rtl * 2 > (text.match(/\p{L}/gu)?.length ?? 0) ? 'rtl' : 'ltr';
 }
 
+export function turnsAgainst(word: string, dir: 'rtl' | 'ltr'): boolean {
+  return dir === 'rtl' ? /[\p{Script=Latin}\d]/u.test(word) : word.search(RTL) >= 0;
+}
+
 export function cueAt(cues: Cue[], word: number): Cue | undefined {
   let at = cues[0];
   for (const c of cues) if (c.from <= word) at = c;
