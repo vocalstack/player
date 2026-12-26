@@ -252,7 +252,8 @@ export interface TxPlayer {
   preparing?: boolean;
   settling?: boolean;
   starting?: number | null;
-  autoplay?: () => Promise<boolean | null>;
+  autoplay?: (still: () => boolean) => Promise<boolean | null>;
+  start?: (sound: boolean) => void;
   edgeWait?: boolean;
   silent?: boolean;
   refused?: number;
@@ -474,23 +475,24 @@ export function useYtLead(rows: Row[], lenS: number | null, offsetS: number, edg
   const blocked = () => stateRef.current === 2 && wantPlay.current && !mutedRef.current && !edgeWaitRef.current && !held.current;
   const soundUp = () => { setMute(false); if (soundOff.current) return; setTimeout(() => { if (blocked()) { setMute(true); send('playVideo'); } }, 900); };
   const setVideoSound = (on: boolean) => { if (soundOff.current === !on) return; soundOff.current = !on; applyMute(); if (on && !mutedRef.current && stateRef.current === 1) setTimeout(() => { if (blocked()) { setMute(true); send('playVideo'); } }, 900); };
-  const autoplay = async () => {
+  const autoplay = async (still: () => boolean) => {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    const until = async (ok: () => boolean, ms: number) => { for (let i = 0; i < ms / 250 && !ok(); i++) await wait(250); return ok(); };
-    if (!await until(() => readyRef.current, 10000)) return null;
+    const until = async (ok: () => boolean, ms: number) => { for (let i = 0; i < ms / 250 && !ok() && still(); i++) await wait(250); return ok(); };
+    if (!await until(() => readyRef.current, 10000) || !still()) return null;
     setWant(true);
     setMute(true);
-    for (let i = 0; i < 5 && stateRef.current !== 1; i++) { send('playVideo'); await until(() => stateRef.current === 1, 1500); }
-    if (stateRef.current !== 1) return null;
+    for (let i = 0; i < 5 && stateRef.current !== 1 && still(); i++) { send('playVideo'); await until(() => stateRef.current === 1, 1500); }
+    if (stateRef.current !== 1 || !still()) return null;
     if (soundOff.current) { setMute(true); return false; }
     setMute(false);
     await wait(1200);
+    if (!still()) return null;
     if (stateRef.current === 1 && ytMuted.current === false) return true;
     setMute(true); send('playVideo');
     return false;
   };
   const player: TxPlayer = {
-    autoplay,
+    autoplay, start: (sound) => { if (!sound) chosen.current = true; if (sound === mutedRef.current) { if (sound) soundUp(); else setMute(true); } play(); },
     playing, ended: state === 0, t, idx, dur, muted, seekN, toggle, seekRow,
     toggleMute: () => { chosen.current = true; const m = !mutedRef.current; setMute(m); if (!m && !soundOff.current && stateRef.current === 1) setTimeout(() => { if (blocked()) { setMute(true); send('playVideo'); } }, 900); },
     seekFrac: (f: number) => seek(Math.max(0, Math.min(1, f)) * dur),
@@ -542,7 +544,7 @@ export function useTxPlayer(url: string | null, available: boolean, rows: Row[],
     buffering: setBuffering,
     ready: setReady,
     at: setT,
-    playError: (e, w) => { if (!(w.asked && (e as { name?: string } | null)?.name === 'NotAllowedError')) setError(describe(e)); },
+    playError: (e, w) => { if (refusedPlay(e) && !mutedRef.current) { quietRef.current(); return; } if (!(w.asked && (e as { name?: string } | null)?.name === 'NotAllowedError')) setError(describe(e)); },
     swapped: (a) => { audio.current = a; setElN((n) => n + 1); },
     failed: (a, u) => {
       const err = a.error;
@@ -613,7 +615,16 @@ export function useTxPlayer(url: string | null, available: boolean, rows: Row[],
   }, [rows, t]);
   const [seekN, setSeekN] = useState(0);
   const seek = (s0: number) => { const s = edgeRef.current != null ? Math.min(s0, Math.max(0, edgeRef.current - 0.5)) : s0; setT(s); ctl.seek(s); setSeekN((n) => n + 1); };
+  const quiet = () => {
+    mutedRef.current = true;
+    if (audio.current) sound(audio.current);
+    setMuted(true);
+    setRefused((n) => n + 1);
+    void ctl.play().catch(() => {});
+  };
+  const quietRef = useRef(quiet); quietRef.current = quiet;
   const playFailed = (e: unknown) => { if ((e as { name?: string } | null)?.name !== 'AbortError') setError(describe(e)); };
+  const playNow = () => { void ctl.play().catch((e) => { if (refusedPlay(e) && !mutedRef.current) quiet(); else playFailed(e); }); };
   const toggle = () => {
     const a = audio.current;
     if (!a) {
@@ -626,7 +637,7 @@ export function useTxPlayer(url: string | null, available: boolean, rows: Row[],
     if (edgeWaitRef.current) { setWait(false); return; }
     if (a.currentTime < offset.current) a.currentTime = offset.current;
     if (t >= dur - 0.25) seek(0);
-    void ctl.play().catch(playFailed);
+    playNow();
   };
   const seekRow = (i: number) => { const r = rows[Math.max(0, Math.min(rows.length - 1, i))]; if (r) seek(r.start); };
   const seekFrac = (f: number) => seek(Math.max(0, Math.min(1, f)) * dur);
@@ -650,21 +661,23 @@ export function useTxPlayer(url: string | null, available: boolean, rows: Row[],
   const hold = () => { if (playing) { ctl.pause(); held.current = true; } };
   const release = () => { if (held.current) { held.current = false; void ctl.play().catch(playFailed); } };
   const toggleMute = () => { const m = !mutedRef.current; mutedRef.current = m; if (audio.current) sound(audio.current); setMuted(m); };
-  const autoplay = async (): Promise<boolean | null> => {
+  const autoplay = async (still: () => boolean): Promise<boolean | null> => {
     const a = audio.current;
     if (!a) return null;
     if (a.currentTime < offset.current) a.currentTime = offset.current;
     const mute = (m: boolean) => { mutedRef.current = m; sound(a); setMuted(m); };
     await null;
     if (!silenced.current || await soundAllowed()) {
+      if (!still()) return null;
       try { mute(false); await a.play(); return true; } catch (e) {
         if (!refusedPlay(e)) return null;
       }
     }
+    if (!still()) return null;
     try { mute(true); await a.play(); return false; } catch { return null; }
   };
   return {
-    autoplay,
+    autoplay, start: (loud) => { if (loud === mutedRef.current) toggleMute(); if (!audio.current) { if (!ctl.pending?.asked) ctl.ask(t); return; } playNow(); },
     playing, t, idx, dur, muted, toggleMute, toggle, seekRow, seekFrac, resumeAt, seekWord, playRow, seekN,
     stop: () => { ctl.pause(); ctl.seek(0); setT(0); },
     videoAt: (vt: number) => {

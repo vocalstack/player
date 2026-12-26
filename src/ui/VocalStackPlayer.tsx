@@ -3,6 +3,7 @@ import { ListenBar, type ListenMode } from './ListenBar';
 import { Card, GrowBox, LanguageChip, Sheet, Switch, Toggle } from '../ds/Controls';
 import { D, Icon, Logo, PlayGlyph, Spinner } from '../ds/Icons';
 import { mediaKind, type ReadPos } from '../core/voiceplayer';
+import { answerCounts, showSoundPill, startStep, type Lead } from '../core/autoStart';
 import { audioDownloadUrl, audioSealed, backgroundAudioUrl, deliveryAudioUrl, onTap } from '../core/audio';
 import { FileFollow } from './FileFollow';
 import { HlsFollow } from './HlsFollow';
@@ -492,7 +493,21 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
     if (moved) { if (player.seekFrac && player.dur > 0) player.seekFrac(at.t / player.dur); else player.seekRow(at.idx); }
     if (at.playing && !player.playing && mode === 'listen') { autoplayDone.current = true; player.toggle(); }
   });
-  const autoplayed = useRef(false);
+  const autoplayed = useRef<Lead | null>(null);
+  const lead: Lead = videoLed ? 'video' : 'audio';
+  const starting = useRef(false);
+  const startedAt = useRef(0);
+  const muteAsked = useRef(!!props.startMuted);
+  useEffect(() => { if (starting.current && player.playing && Math.abs(player.t - startedAt.current) > 0.05) starting.current = false; }, [player.playing, player.t]);
+  const begin = () => {
+    const was = starting.current;
+    starting.current = false;
+    if (!was || !playerRef.current.start) return false;
+    autoplayDone.current = true;
+    wantPlay.current = true;
+    playerRef.current.start(!muteAsked.current);
+    return true;
+  };
   const autoplayDone = useRef(false);
   if (locked) mediaKind.video = true;
   const [soundTip, setSoundTip] = useState(false);
@@ -500,21 +515,27 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   useEffect(() => { if (audioPlayer.refused) askForSound.current(); }, [audioPlayer.refused]);
   const [adOn, setAdOn] = useState(false);
   useEffect(() => {
-    if (!locked || autoplayed.current || !playable || !full || holding || handing || props.autoplay === false || (txLive && rows.length === 0)) return;
-    autoplayed.current = true;
+    if (!locked || !playable || !full || holding || handing || (txLive && rows.length === 0)) return;
+    const step = startStep({ lead, tried: autoplayed.current, playing: playerRef.current.playing, videoEnded: !!yt.player.ended, decided: autoplayDone.current, autoplay: props.autoplay !== false, wanted: wantPlay.current, muted: muteAsked.current });
+    autoplayed.current = lead;
+    if (step === 'stay') return;
+    if (step === 'resume') { playerRef.current.start?.(!muteAsked.current); return; }
+    const mine = () => answerCounts(lead, { tried: autoplayed.current, decided: autoplayDone.current });
+    starting.current = true;
+    startedAt.current = playerRef.current.t;
     wantPlay.current = true;
     toLive();
-    const tryPlay = (n: number) => { if (playerRef.current.playing || autoplayDone.current) return; if (heldRef.current) { setStartHold(true); return; } playerRef.current.toggle(); if (n > 0) setTimeout(() => tryPlay(n - 1), 1500); };
+    const tryPlay = (n: number) => { if (playerRef.current.playing || !mine()) return; if (heldRef.current) { setStartHold(true); return; } playerRef.current.toggle(); if (n > 0) setTimeout(() => tryPlay(n - 1), 1500); };
     const muted = () => { if (!playerRef.current.muted) playerRef.current.toggleMute(); setSoundTip(true); tryPlay(3); };
     const p = playerRef.current;
     const allowed = typeof navigator !== 'undefined' && !!(navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive;
-    if (props.startMuted) { muted(); return; }
+    if (step === 'quiet') { if (props.startMuted) setSoundTip(true); if (p.start) p.start(false); else { if (!p.muted) p.toggleMute(); tryPlay(3); } return; }
     if (allowed) { if (p.muted) p.toggleMute(); tryPlay(3); return; }
     if (!p.autoplay) { muted(); return; }
-    void p.autoplay().then((sound) => { if (sound === false) setSoundTip(true); else if (sound == null && !autoplayDone.current) muted(); });
-  }, [locked, playable, full, holding, handing, txLive && rows.length > 0, props.autoplay]);
+    void p.autoplay(mine).then((sound) => { if (!mine()) return; if (sound === false) setSoundTip(true); else if (sound == null) muted(); });
+  }, [lead, locked, playable, full, holding, handing, txLive && rows.length > 0, props.autoplay]);
   const unmutedNow = useRef(false);
-  const soundOn = () => { if (!soundTip) return; setSoundTip(false); unmutedNow.current = true; setTimeout(() => { unmutedNow.current = false; }, 500); if (playerRef.current.muted) playerRef.current.toggleMute(); };
+  const soundOn = () => { if (!soundTip) return; setSoundTip(false); if (!playerRef.current.muted) return; muteAsked.current = false; unmutedNow.current = true; setTimeout(() => { unmutedNow.current = false; }, 500); playerRef.current.toggleMute(); };
   const tipEl = useRef<HTMLDivElement>(null);
   const soundOnRef = useRef(soundOn); soundOnRef.current = soundOn;
   useEffect(() => {
@@ -524,9 +545,9 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
       if (e.type !== 'pointerdown' && mine && mine === (e.target as Element | null)?.closest?.('.gfull')) soundOnRef.current();
     });
   }, [soundTip]);
-  const toggleSound = () => { if (unmutedNow.current) { unmutedNow.current = false; return; } setSoundTip(false); playerRef.current.toggleMute(); };
+  const toggleSound = () => { if (unmutedNow.current) { unmutedNow.current = false; return; } setSoundTip(false); muteAsked.current = !playerRef.current.muted; playerRef.current.toggleMute(); };
   const toLive = () => { const p = playerRef.current; if (txLive && rows.length && !p.playing && (p.t <= 0 || p.t >= doneTo - 1)) startSeek(Math.max(0, doneTo - LIVE_BEHIND_S)); };
-  const tapPicture = () => { if (unmutedNow.current) { unmutedNow.current = false; return; } toLive(); autoplayDone.current = true; wantPlay.current = !playerRef.current.playing; playerRef.current.toggle(); };
+  const tapPicture = () => { if (unmutedNow.current) { unmutedNow.current = false; return; } if (begin()) return; toLive(); autoplayDone.current = true; wantPlay.current = !playerRef.current.playing; playerRef.current.toggle(); };
   const sumOn = !!transcriptionId && !running;
   const [warm, setWarm] = useState(false);
   useEffect(() => {
@@ -613,6 +634,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
     if (startHold) { setStartHold(false); wantPlay.current = false; return; }
     if (clockHeld && !player.playing) primeAudio();
     if (clockHeld && !player.playing && videoLed) { setStartHold(true); setPlayAsked(true); toLive(); autoplayDone.current = true; wantPlay.current = true; return; }
+    if (begin()) { setPlayAsked(true); return; }
     setPlayAsked(!player.playing);
     toLive(); autoplayDone.current = true; wantPlay.current = !player.playing; player.toggle();
   };
@@ -655,7 +677,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
       lang={meta.can ? { flag: meta.flag, code: meta.code, label: meta.label, active: meta.active, onClick: meta.onClick } : null}
       play={{ playing: transport.playing, busy: playBusy || startWant, disabled: !playable && !startWant, onPlay: () => { if (startWant) { setStartWant(false); return; } pressPlay(); } }}
       steps={{ prevOn: transport.prevOn, nextOn: transport.nextOn, onPrev: player.prev, onNext: player.next }}
-      mute={{ muted: player.muted, onToggle: player.toggleMute }}
+      mute={{ muted: player.muted, onToggle: toggleSound }}
       count={rows.length ? `${player.idx + 1} / ${rows.length}` : null}
       wait={watching ? null : voice.relang && !timeline ? `Preparing the ${waitLangName || 'translated'} voice…` : null}
       seek={watching ? null : {
@@ -675,7 +697,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
     pos.onSeek(pace.aim('t', to, now) / player.dur);
     return true;
   });
-  useMediaKeys(playable && listening ? { playing: player.playing || startHold, toggle: () => { if (startHold) { setStartHold(false); wantPlay.current = false; return; } toLive(); autoplayDone.current = true; wantPlay.current = !player.playing; player.toggle(); }, next: player.next, prev: player.prev } : null, pageTitle);
+  useMediaKeys(playable && listening ? { playing: player.playing || startHold, toggle: () => { if (startHold) { setStartHold(false); wantPlay.current = false; return; } if (begin()) return; toLive(); autoplayDone.current = true; wantPlay.current = !player.playing; player.toggle(); }, next: player.next, prev: player.prev } : null, pageTitle);
   const glassChip: React.CSSProperties = { background: 'transparent', color: '#eef0f8', width: 74, justifyContent: 'center', boxSizing: 'border-box' };
   const chipFor = (style: React.CSSProperties, size?: 'sm') => !meta.can || !ctl.language ? null : locked
     ? <button type="button" className="gfull__btn" title={langBusy ? `Language: ${meta.label ?? meta.code}, still being prepared` : `Language: ${meta.label ?? meta.code}`} aria-label={`Language: ${meta.label ?? meta.code}`} aria-busy={langBusy || undefined} onClick={() => { setSettings(false); meta.onClick(); }} style={{ position: 'relative' }}><span style={{ fontSize: size === 'sm' ? 17 : 21, lineHeight: 1 }}>{meta.flag}</span>{langBusy && <span style={{ position: 'absolute', right: 2, bottom: 2, display: 'flex', borderRadius: 999, background: 'rgba(5,6,21,.7)', padding: 1 }}><Spinner size={11} color="#eef0f8" track="rgba(255,255,255,.25)" /></span>}</button>
@@ -771,14 +793,14 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
     if (startEarly.current ? player.t < 2 && t0 > 2 : Math.abs(player.t - t0) > 2) startSeek(t0);
   }, [player.playing, placeable]); // eslint-disable-line react-hooks/exhaustive-deps
   const sought = useRef(false);
-  const seekTo = (t0: number) => { autoplayDone.current = true; startAt.current = null; sought.current = true; startSeek(Math.max(0, t0)); };
+  const seekTo = (t0: number) => { if (autoplayed.current && !starting.current) autoplayDone.current = true; startAt.current = null; sought.current = true; startSeek(Math.max(0, t0)); };
   const playNow = () => { const at = sought.current; sought.current = false; if (listening && !playerRef.current.playing) { if (!at) toLive(); playerRef.current.toggle(); } };
   props.handle.current = {
     seek: (t0) => seekTo(t0),
-    play: () => { autoplayDone.current = true; if (sought.current) window.setTimeout(playNow, 0); else playNow(); },
-    pause: () => { autoplayDone.current = true; sought.current = false; playerRef.current.pause(); },
-    toggle: () => { autoplayDone.current = true; const at = sought.current; sought.current = false; if (listening || playerRef.current.playing) { if (!at) toLive(); playerRef.current.toggle(); } },
-    toggleMute: () => { setSoundTip(false); playerRef.current.toggleMute(); },
+    play: () => { if (begin()) return; if (locked && full && !autoplayed.current && props.autoplay !== false) { wantPlay.current = true; return; } autoplayDone.current = true; wantPlay.current = true; if (sought.current) window.setTimeout(playNow, 0); else playNow(); },
+    pause: () => { starting.current = false; wantPlay.current = false; autoplayDone.current = true; sought.current = false; playerRef.current.pause(); },
+    toggle: () => { if (begin()) return; autoplayDone.current = true; wantPlay.current = !playerRef.current.playing; const at = sought.current; sought.current = false; if (listening || playerRef.current.playing) { if (!at) toLive(); playerRef.current.toggle(); } },
+    toggleMute: () => { setSoundTip(false); muteAsked.current = !playerRef.current.muted; playerRef.current.toggleMute(); },
   };
   useEffect(() => () => { props.handle.current = null; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const onPlayback = useRef(props.onPlayback);
@@ -930,7 +952,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
       sub={ccOn && subRow ? { who: subLook ? speakerLabel(model, subRow.speaker) : null, color: subLook ? subLook.fg ?? `var(--lane-${subLook.lane})` : '#fff', words: subWords, cursor: spokenWordOf(subBy, player.idx, subLine) } : null}
       chip={chipFor(desk ? glassChip : { ...glassChip, width: 64, padding: '0 6px' }, desk ? undefined : 'sm')} transport={transport}
       picker={voice.sheets} sheet={locked ? settingsSheet : null} voices={null} voicesBtn={locked ? null : voicesBtn} sheetOpen={voice.sheetsOpen || settings} onShare={locked && ctl.share ? shareHere : undefined} onSettings={locked && ctl.settings ? () => { voice.closePicker(); setSettings((v) => !v); } : undefined} compact={!!props.compact} paused={{ title: name, summary: sharedSummary.state === 'ready' ? sharedSummary.summary ?? null : null, share: ctl.share && (props.shareUrl || !props.onShare) ? { url: shareAtUrl, at: player.t } : null }}
-      copied={failedTx ? <div className={`gfull__toast gfull__toast--warn${failedWhy ? ' gfull__toast--why' : ''}`} role="status"><Icon d={D.warn} size={13} sw={1.9} /><span>This video couldn't be transcribed{failedWhy ? <small>{failedWhy}</small> : null}</span></div> : linkCopied ? <div className="gfull__toast" aria-live="polite"><Icon d={D.check} size={13} sw={2} />Link copied</div> : soundTip ? <div ref={tipEl} className="gfull__toast gfull__soundtip" aria-live="polite"><Icon d={D.volumeOff} size={14} sw={1.8} />Tap for sound</div> : softNote && hushed !== hushKey ? <div className="gfull__toast gfull__toast--x" role="status" aria-live="polite"><Spinner size={13} color="#eef0f8" track="rgba(255,255,255,.25)" />{softNote}{hushBtn}</div> : (voiceLate || voice.on && (timeline ? follow.missing != null : player.silent)) && hushed !== hushKey && !playWaiting ? <div className="gfull__toast gfull__toast--x" role="status" aria-live="polite"><Spinner size={13} color="#eef0f8" track="rgba(255,255,255,.25)" />{voice.on && voice.failed ? `${waitLangName || 'Translated'} speech could not be prepared: ${voice.failed} · playing with subtitles` : `${waitLangName || 'Translated'} voice is still being prepared · playing with subtitles`}{hushBtn}</div> : null} onTouch={() => { browserFull(true); soundOn(); }} onClose={locked ? undefined : () => { browserFull(false); setFull(false); }} />
+      copied={failedTx ? <div className={`gfull__toast gfull__toast--warn${failedWhy ? ' gfull__toast--why' : ''}`} role="status"><Icon d={D.warn} size={13} sw={1.9} /><span>This video couldn't be transcribed{failedWhy ? <small>{failedWhy}</small> : null}</span></div> : linkCopied ? <div className="gfull__toast" aria-live="polite"><Icon d={D.check} size={13} sw={2} />Link copied</div> : showSoundPill(soundTip, player.muted) ? <div ref={tipEl} className="gfull__toast gfull__soundtip" aria-live="polite"><Icon d={D.volumeOff} size={14} sw={1.8} />Tap for sound</div> : softNote && hushed !== hushKey ? <div className="gfull__toast gfull__toast--x" role="status" aria-live="polite"><Spinner size={13} color="#eef0f8" track="rgba(255,255,255,.25)" />{softNote}{hushBtn}</div> : (voiceLate || voice.on && (timeline ? follow.missing != null : player.silent)) && hushed !== hushKey && !playWaiting ? <div className="gfull__toast gfull__toast--x" role="status" aria-live="polite"><Spinner size={13} color="#eef0f8" track="rgba(255,255,255,.25)" />{voice.on && voice.failed ? `${waitLangName || 'Translated'} speech could not be prepared: ${voice.failed} · playing with subtitles` : `${waitLangName || 'Translated'} voice is still being prepared · playing with subtitles`}{hushBtn}</div> : null} onTouch={() => { browserFull(true); soundOn(); }} onClose={locked ? undefined : () => { browserFull(false); setFull(false); }} />
   );
   useEffect(() => { if (!locked && full && !watching) { browserFull(false); setFull(false); } }, [locked, full, watching]);
   const progressBox = running && !txLive && (
