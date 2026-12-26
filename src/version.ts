@@ -1,1 +1,1 @@
-export const PLAYER_VERSION = '1.4.18';
+export const PLAYER_VERSION = '1.4.19';
