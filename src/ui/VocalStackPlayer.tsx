@@ -3,7 +3,7 @@ import { ListenBar, type ListenMode } from './ListenBar';
 import { Card, GrowBox, LanguageChip, Sheet, Switch, Toggle } from '../ds/Controls';
 import { D, Icon, Logo, PlayGlyph, Spinner } from '../ds/Icons';
 import { mediaKind, type ReadPos } from '../core/voiceplayer';
-import { audioDownloadUrl, audioSealed, backgroundAudioUrl, deliveryAudioUrl } from '../core/audio';
+import { audioDownloadUrl, audioSealed, backgroundAudioUrl, deliveryAudioUrl, onTap } from '../core/audio';
 import { FileFollow } from './FileFollow';
 import { HlsFollow } from './HlsFollow';
 
@@ -26,6 +26,7 @@ import { playbackClock, useVoiceFollow } from '../core/voiceFollow';
 import { versionLine } from '../core/playerVersion';
 import { holdsClock, softWaitOf } from '../core/voiceWait';
 import { primeAudio } from '../core/primeAudio';
+import { mediaKey } from '../core/clockMedia';
 import { useMediaKeys } from '../core/mediaKeys';
 import { stepTime, useArrowNav } from '../core/arrowKeys';
 import { clock, dayLabel, durationLabel, lengthLabel } from '../core/format';
@@ -423,7 +424,8 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   useEffect(() => { if (!voiceLate) return; const id = rows[rowAt]?.sentenceId; if (id != null) voice.nearRow(id); }, [voiceLate, rowAt]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (timeline) { voice.player.pause(); return; } (voice.on ? srcPlayer : voice.player).pause(); }, [voice.on, timeline]); // eslint-disable-line react-hooks/exhaustive-deps
   const followLines = useMemo(() => rows.filter((r) => r.sentenceId != null).map((r, i, a) => ({ sid: r.sentenceId as number, start: r.start, end: a[i + 1]?.start ?? lineEnd(r, r.start, r.start + 4), words: r.words.map((w) => ({ start: w.start, end: w.end, text: w.text })) })), [rows]);
-  const follow = useVoiceFollow({ on: timeline && voice.on, lines: followLines, clips: voice.clips, t: player.t, playing: player.playing && !player.settling, muted: player.muted, times: voice.wordTimes, original: voice.originalIds, atEnd: !player.playing && player.dur > 0 && player.t >= player.dur - 0.25 });
+  const askForSound = useRef<() => void>(() => {});
+  const follow = useVoiceFollow({ on: timeline && voice.on, lines: followLines, clips: voice.clips, t: player.t, playing: player.playing && !player.settling, muted: player.muted, times: voice.wordTimes, original: voice.originalIds, atEnd: !player.playing && player.dur > 0 && player.t >= player.dur - 0.25, onBlocked: () => askForSound.current() });
   const heardAt = timeline && voice.on && follow.pos && follow.pos.sid === rows[player.idx]?.sentenceId ? follow.pos : null;
   const shown = heardAt ? { ...player, voicePos: heardAt } : player;
   const langBusy = !!askLang && (translating || voice.relang || (voice.on && follow.missing != null));
@@ -484,15 +486,18 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
     if (!at.until) { at.idx = player.idx; at.t = player.t; at.playing = player.playing; return; }
     if (Date.now() > at.until) { at.until = 0; return; }
     if (!player.has || !placeable || (voice.relang && !at.led)) return;
+    const moved = at.led ? at.t > 0.5 : Math.abs(player.t - at.t) > 0.5;
     at.led = false;
     at.until = 0;
-    if (Math.abs(player.t - at.t) > 0.5) { if (player.seekFrac && player.dur > 0) player.seekFrac(at.t / player.dur); else player.seekRow(at.idx); }
+    if (moved) { if (player.seekFrac && player.dur > 0) player.seekFrac(at.t / player.dur); else player.seekRow(at.idx); }
     if (at.playing && !player.playing && mode === 'listen') { autoplayDone.current = true; player.toggle(); }
   });
   const autoplayed = useRef(false);
   const autoplayDone = useRef(false);
   if (locked) mediaKind.video = true;
   const [soundTip, setSoundTip] = useState(false);
+  askForSound.current = () => { if (!playerRef.current.muted) playerRef.current.toggleMute(); setSoundTip(true); };
+  useEffect(() => { if (audioPlayer.refused) askForSound.current(); }, [audioPlayer.refused]);
   const [adOn, setAdOn] = useState(false);
   useEffect(() => {
     if (!locked || autoplayed.current || !playable || !full || holding || handing || props.autoplay === false || (txLive && rows.length === 0)) return;
@@ -510,6 +515,15 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   }, [locked, playable, full, holding, handing, txLive && rows.length > 0, props.autoplay]);
   const unmutedNow = useRef(false);
   const soundOn = () => { if (!soundTip) return; setSoundTip(false); unmutedNow.current = true; setTimeout(() => { unmutedNow.current = false; }, 500); if (playerRef.current.muted) playerRef.current.toggleMute(); };
+  const tipEl = useRef<HTMLDivElement>(null);
+  const soundOnRef = useRef(soundOn); soundOnRef.current = soundOn;
+  useEffect(() => {
+    if (!soundTip) return;
+    return onTap((e) => {
+      const mine = tipEl.current?.closest('.gfull');
+      if (e.type !== 'pointerdown' && mine && mine === (e.target as Element | null)?.closest?.('.gfull')) soundOnRef.current();
+    });
+  }, [soundTip]);
   const toggleSound = () => { if (unmutedNow.current) { unmutedNow.current = false; return; } setSoundTip(false); playerRef.current.toggleMute(); };
   const toLive = () => { const p = playerRef.current; if (txLive && rows.length && !p.playing && (p.t <= 0 || p.t >= doneTo - 1)) startSeek(Math.max(0, doneTo - LIVE_BEHIND_S)); };
   const tapPicture = () => { if (unmutedNow.current) { unmutedNow.current = false; return; } toLive(); autoplayDone.current = true; wantPlay.current = !playerRef.current.playing; playerRef.current.toggle(); };
@@ -544,7 +558,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
     live: txLive, atEdge: txLive && player.t >= doneTo - LIVE_BEHIND_S - 4, edgeFrac: null, readyFrac: !txLive && edgeS != null && player.dur > 0 ? Math.min(1, edgeS / player.dur) : null,
     pct: player.dur > 0 ? Math.min(100, Math.round((player.t / player.dur) * 1000) / 10) : 0,
     atLabel: clock(player.t), labelAt: (f) => clock(f * player.dur), endLabel: txLive ? 'LIVE' : clock(player.dur),
-    onSeek: (f) => { if (voice.relang) return; if (txLive && f >= 0.98) startSeek(Math.max(0, doneTo - LIVE_BEHIND_S)); else player.seekFrac?.(f); },
+    onSeek: (f) => { if (voice.relang) return; if (placeable) startAt.current = null; if (txLive && f >= 0.98) startSeek(Math.max(0, doneTo - LIVE_BEHIND_S)); else player.seekFrac?.(f); },
   };
   const [slowLine, lineSince] = useHeld(voice.on && !!player.preparing && player.playing, 1500);
   const voiceFailed = voice.on && (player.error?.code === 'voice_not_started' || (timeline && follow.failed));
@@ -648,7 +662,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
         pct: player.dur > 0 ? (player.t / player.dur) * 100 : (player.idx / Math.max(1, rows.length - 1)) * 100,
         at: clock(player.t), end: clock(player.dur), durS: player.dur, glideMs: player.wordSync ? 0 : 220,
         onStart: player.hold, onEnd: player.release,
-        onSeek: (f) => { if (voice.relang) return; if (player.seekFrac) player.seekFrac(f); else player.seekRow(Math.round(f * Math.max(0, rows.length - 1))); },
+        onSeek: (f) => { if (voice.relang) return; if (placeable) startAt.current = null; if (player.seekFrac) player.seekFrac(f); else player.seekRow(Math.round(f * Math.max(0, rows.length - 1))); },
       }}
     />
   );
@@ -754,8 +768,8 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
     const t0 = startAt.current;
     if (t0 == null || !player.playing || !placeable) return;
     startAt.current = null;
-    if (Math.abs(player.t - t0) > 2) startSeek(t0);
-  }, [player.playing]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (startEarly.current ? player.t < 2 && t0 > 2 : Math.abs(player.t - t0) > 2) startSeek(t0);
+  }, [player.playing, placeable]); // eslint-disable-line react-hooks/exhaustive-deps
   const sought = useRef(false);
   const seekTo = (t0: number) => { autoplayDone.current = true; startAt.current = null; sought.current = true; startSeek(Math.max(0, t0)); };
   const playNow = () => { const at = sought.current; sought.current = false; if (listening && !playerRef.current.playing) { if (!at) toLive(); playerRef.current.toggle(); } };
@@ -916,7 +930,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
       sub={ccOn && subRow ? { who: subLook ? speakerLabel(model, subRow.speaker) : null, color: subLook ? subLook.fg ?? `var(--lane-${subLook.lane})` : '#fff', words: subWords, cursor: spokenWordOf(subBy, player.idx, subLine) } : null}
       chip={chipFor(desk ? glassChip : { ...glassChip, width: 64, padding: '0 6px' }, desk ? undefined : 'sm')} transport={transport}
       picker={voice.sheets} sheet={locked ? settingsSheet : null} voices={null} voicesBtn={locked ? null : voicesBtn} sheetOpen={voice.sheetsOpen || settings} onShare={locked && ctl.share ? shareHere : undefined} onSettings={locked && ctl.settings ? () => { voice.closePicker(); setSettings((v) => !v); } : undefined} compact={!!props.compact} paused={{ title: name, summary: sharedSummary.state === 'ready' ? sharedSummary.summary ?? null : null, share: ctl.share && (props.shareUrl || !props.onShare) ? { url: shareAtUrl, at: player.t } : null }}
-      copied={failedTx ? <div className={`gfull__toast gfull__toast--warn${failedWhy ? ' gfull__toast--why' : ''}`} role="status"><Icon d={D.warn} size={13} sw={1.9} /><span>This video couldn't be transcribed{failedWhy ? <small>{failedWhy}</small> : null}</span></div> : linkCopied ? <div className="gfull__toast" aria-live="polite"><Icon d={D.check} size={13} sw={2} />Link copied</div> : soundTip ? <div className="gfull__toast gfull__soundtip" aria-live="polite"><Icon d={D.volumeOff} size={14} sw={1.8} />Tap for sound</div> : softNote && hushed !== hushKey ? <div className="gfull__toast gfull__toast--x" role="status" aria-live="polite"><Spinner size={13} color="#eef0f8" track="rgba(255,255,255,.25)" />{softNote}{hushBtn}</div> : (voiceLate || voice.on && (timeline ? follow.missing != null : player.silent)) && hushed !== hushKey && !playWaiting ? <div className="gfull__toast gfull__toast--x" role="status" aria-live="polite"><Spinner size={13} color="#eef0f8" track="rgba(255,255,255,.25)" />{voice.on && voice.failed ? `${waitLangName || 'Translated'} speech could not be prepared: ${voice.failed} · playing with subtitles` : `${waitLangName || 'Translated'} voice is still being prepared · playing with subtitles`}{hushBtn}</div> : null} onTouch={() => { browserFull(true); soundOn(); }} onClose={locked ? undefined : () => { browserFull(false); setFull(false); }} />
+      copied={failedTx ? <div className={`gfull__toast gfull__toast--warn${failedWhy ? ' gfull__toast--why' : ''}`} role="status"><Icon d={D.warn} size={13} sw={1.9} /><span>This video couldn't be transcribed{failedWhy ? <small>{failedWhy}</small> : null}</span></div> : linkCopied ? <div className="gfull__toast" aria-live="polite"><Icon d={D.check} size={13} sw={2} />Link copied</div> : soundTip ? <div ref={tipEl} className="gfull__toast gfull__soundtip" aria-live="polite"><Icon d={D.volumeOff} size={14} sw={1.8} />Tap for sound</div> : softNote && hushed !== hushKey ? <div className="gfull__toast gfull__toast--x" role="status" aria-live="polite"><Spinner size={13} color="#eef0f8" track="rgba(255,255,255,.25)" />{softNote}{hushBtn}</div> : (voiceLate || voice.on && (timeline ? follow.missing != null : player.silent)) && hushed !== hushKey && !playWaiting ? <div className="gfull__toast gfull__toast--x" role="status" aria-live="polite"><Spinner size={13} color="#eef0f8" track="rgba(255,255,255,.25)" />{voice.on && voice.failed ? `${waitLangName || 'Translated'} speech could not be prepared: ${voice.failed} · playing with subtitles` : `${waitLangName || 'Translated'} voice is still being prepared · playing with subtitles`}{hushBtn}</div> : null} onTouch={() => { browserFull(true); soundOn(); }} onClose={locked ? undefined : () => { browserFull(false); setFull(false); }} />
   );
   useEffect(() => { if (!locked && full && !watching) { browserFull(false); setFull(false); } }, [locked, full, watching]);
   const progressBox = running && !txLive && (
@@ -1048,13 +1062,14 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
 
 function useSealed(url: string | null): 'yes' | 'no' | 'unknown' {
   const [st, setSt] = useState<{ url: string; ok: boolean } | null>(null);
+  const known = !!st && (st.url === url || (st.ok && mediaKey(st.url) === mediaKey(url)));
   useEffect(() => {
-    if (!url || (st?.url === url && st.ok)) return;
+    if (!url || (known && st?.ok)) return;
     let live = true;
     let h: ReturnType<typeof setTimeout> | undefined;
     const check = () => { void audioSealed(url).then((y) => { if (!live) return; setSt({ url, ok: y }); if (!y) h = setTimeout(check, 3000); }); };
     check();
     return () => { live = false; if (h) clearTimeout(h); };
-  }, [url, st?.url === url && st?.ok]); // eslint-disable-line react-hooks/exhaustive-deps
-  return !url || st?.url !== url ? 'unknown' : st.ok ? 'yes' : 'no';
+  }, [url, known && st?.ok]); // eslint-disable-line react-hooks/exhaustive-deps
+  return !url || !known ? 'unknown' : st?.ok ? 'yes' : 'no';
 }

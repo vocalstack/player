@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PlayGlyph } from '../ds/Icons';
+import { volumeLocked } from '../core/audio';
 import { fbFit, fbNow, fbSample, fbState, fbStep, fbWidth } from '../core/facebook';
 
 interface FbPlayer { play(): void; pause(): void; seek(s: number): void; mute(): void; unmute(): void; setVolume(v: number): void; getVolume?(): number; getCurrentPosition(): number; getDuration?(): number; subscribe?(e: string, cb: () => void): { release?: (e?: string) => void } | void }
@@ -96,7 +97,7 @@ export function FacebookFollow({ url, t, playing, seekN, onToggle }: { url: stri
       };
       for (const e of EVENTS) { try { subs.push(p.subscribe?.(e, on(e))); } catch { } }
       try { const d = p.getDuration?.(); if (typeof d === 'number' && d > 0) s.duration = d; } catch { }
-      try { p.setVolume(0); p.unmute(); p.setVolume(0); } catch { }
+      try { if (volumeLocked(document.createElement('video'))) p.mute(); else { p.setVolume(0); p.unmute(); p.setVolume(0); } } catch { }
       seekTo(tRef.current);
       fit();
       setReady(true);

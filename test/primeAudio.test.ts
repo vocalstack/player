@@ -64,3 +64,47 @@ test('a tap does not touch an element that is speaking', async () => {
   assert.equal(a.plays, 0);
   assert.equal(a.pauses, 0);
 });
+
+const refusal = () => Object.assign(new Error('refused'), { name: 'NotAllowedError' });
+
+test('each element is unlocked by one tap only; one the browser refused is tried again at the next tap', async () => {
+  const { AudioPool } = await import('../src/core/primeAudio.ts');
+  let allow = false;
+  class El { paused = true; plays = 0; pauses = 0; play() { this.plays += 1; this.paused = false; if (allow) return Promise.resolve(); this.paused = true; return Promise.reject(refusal()); } pause() { this.pauses += 1; this.paused = true; } }
+  const pool = new AudioPool(() => new El(), () => {}, 2);
+  const next = pool.take();
+  pool.prime(() => {});
+  await new Promise((r) => setTimeout(r, 0));
+  allow = true;
+  pool.prime(() => {});
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual([next.plays, ...pool.free.map((a) => a.plays)], [2, 2, 2], 'refused at the first, allowed at the second');
+  pool.prime(() => {});
+  assert.deepEqual([next.plays, ...pool.free.map((a) => a.plays)], [2, 2, 2], 'and left alone afterwards');
+});
+
+test('whether sound may play is asked with a silent sound; only a refusal says no, and a browser that never answers does not hold the start', async () => {
+  const { soundAllowed } = await import('../src/core/primeAudio.ts');
+  const el = (play: () => Promise<void>) => () => ({ paused: true, play, pause() {} });
+  assert.equal(await soundAllowed(el(() => Promise.resolve())), true);
+  assert.equal(await soundAllowed(el(() => Promise.reject(refusal()))), false);
+  assert.equal(await soundAllowed(el(() => Promise.reject(Object.assign(new Error('x'), { name: 'AbortError' })))), true);
+  assert.equal(await soundAllowed(el(() => new Promise(() => {})), 10), true);
+});
+
+test('a clip that only played muted is not taken for unlocked, and a page that forbids the silent sound is not asked at every tap', async () => {
+  const { AudioPool } = await import('../src/core/primeAudio.ts');
+  class El { paused = true; muted = false; plays = 0; fail: Error | null = null; play() { this.plays += 1; return this.fail ? Promise.reject(this.fail) : Promise.resolve(); } pause() {} }
+  const pool = new AudioPool(() => new El(), () => {}, 1);
+  const quiet = pool.take();
+  quiet.muted = true;
+  const wait = () => new Promise((r) => setTimeout(r, 0));
+  pool.prime((a) => { a.fail = Object.assign(new Error('policy'), { name: 'NotSupportedError' }); });
+  await wait();
+  quiet.muted = false;
+  pool.prime(() => {});
+  await wait();
+  pool.prime(() => {});
+  assert.equal(quiet.plays, 2, 'asked again once it is no longer muted, then left alone');
+  assert.equal(pool.free[0].plays, 1);
+});

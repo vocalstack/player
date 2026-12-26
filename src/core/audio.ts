@@ -158,10 +158,44 @@ export function pickDeliveryFormat(o: { vendor: string; caf: string }): 'ogg' | 
   return /^Apple/.test(o.vendor) && o.caf === 'probably' ? 'caf' : 'ogg';
 }
 
-export function applySound(a: { muted: boolean; volume: number }, o: { muted: boolean; silenced: boolean; volume: number }): void {
-  if (!o.silenced) { a.volume = o.volume; a.muted = o.muted; return; }
+export function volumeLocked(a: { matches?: (selector: string) => boolean }): boolean {
+  try { return !!a.matches?.(':volume-locked'); } catch { return false; }
+}
+
+export interface SoundEl { muted: boolean; volume: number; readonly paused?: boolean; play?: () => Promise<void> | void; matches?: (selector: string) => boolean }
+
+export function applySound(a: SoundEl, o: { muted: boolean; silenced: boolean; volume: number }): 'ok' | 'refused' {
+  if (volumeLocked(a)) {
+    const going = a.paused === false;
+    a.muted = o.muted || o.silenced;
+    if (!going || !a.paused) return 'ok';
+    a.muted = true;
+    void Promise.resolve(a.play?.()).catch(() => {});
+    return 'refused';
+  }
+  if (!o.silenced) { a.volume = o.volume; a.muted = o.muted; return 'ok'; }
   a.volume = 0;
   a.muted = o.muted || a.volume !== 0;
+  return 'ok';
+}
+
+export function unlockPaused(a: { muted: boolean }): void {
+  const m = a.muted;
+  a.muted = !m;
+  a.muted = m;
+}
+
+export function unlockSound(a: SoundEl): void {
+  if (!volumeLocked(a)) return;
+  if (a.paused === false) void Promise.resolve(a.play?.()).catch(() => {});
+  else unlockPaused(a);
+}
+
+export function onTap(run: (e: Event) => void): () => void {
+  if (typeof document === 'undefined') return () => {};
+  const kinds = ['pointerdown', 'touchend', 'click'] as const;
+  for (const k of kinds) document.addEventListener(k, run, { capture: true, passive: true });
+  return () => { for (const k of kinds) document.removeEventListener(k, run, { capture: true }); };
 }
 
 let picked: 'ogg' | 'caf' | null = null;

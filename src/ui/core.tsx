@@ -6,13 +6,14 @@ import { pickerLanguages, useRecentLangs } from '../data/prefs';
 import { useVoicePreview } from '../data/voicePreview';
 import type { CloneReady } from '../core/previewWait';
 import { useLanguageList } from '../ds/LanguagePicker';
-import { MEDIA_RETRY_WINDOW_MS, afterMediaError, applySound, deliveryAudioUrl, mediaErrorText, mediaKindOf, probeAudio, recentRetries, reportMediaError, type MediaCred } from '../core/audio';
+import { MEDIA_RETRY_WINDOW_MS, afterMediaError, applySound, deliveryAudioUrl, mediaErrorText, mediaKindOf, onTap, probeAudio, recentRetries, reportMediaError, unlockSound, type MediaCred } from '../core/audio';
 import { clock } from '../core/format';
 import { describe, useAsync, type ErrorLike } from '../data/transcript';
 import { usePlayerApi } from '../data/context';
 import { strings } from '../data/i18n';
 import { confClass, fixedSlots, lane, lineShow, newSpeakerRows, sameLang, skeletonBars, speakerInitial, speakerLabel, speakerLook, type Model, type Row, type Word } from '../core/transcript';
 import { ClockMedia, mediaKey } from '../core/clockMedia';
+import { refusedPlay, soundAllowed } from '../core/primeAudio';
 import { ClipQueue, newMediaElement, originalLines, readCursor, readsAllOriginal, voicedLines, VoiceNotStarted, type ReadPos, type VoiceClip } from '../core/voiceplayer';
 import { placePosition, snapPosition, type PlayPos } from '../core/playPosition';
 import { readingClock, useVoiceFollow } from '../core/voiceFollow';
@@ -254,6 +255,7 @@ export interface TxPlayer {
   autoplay?: () => Promise<boolean | null>;
   edgeWait?: boolean;
   silent?: boolean;
+  refused?: number;
   original?: boolean;
   joinAt?: (t: number) => void;
   error: ErrorLike | null;
@@ -517,7 +519,13 @@ export function useTxPlayer(url: string | null, available: boolean, rows: Row[],
   const mutedRef = useRef(muted); mutedRef.current = muted;
   const silenced = useRef(false);
   const volume = useRef(1);
-  const sound = (a: HTMLMediaElement) => applySound(a, { muted: mutedRef.current, silenced: silenced.current, volume: volume.current });
+  const [refused, setRefused] = useState(0);
+  const sound = (a: HTMLMediaElement) => {
+    if (applySound(a, { muted: mutedRef.current, silenced: silenced.current, volume: volume.current }) === 'ok') return;
+    mutedRef.current = true;
+    setMuted(true);
+    setRefused((n) => n + 1);
+  };
   const [error, setError] = useState<ErrorLike | null>(null);
   const [ready, setReady] = useState(false);
   const offset = useRef(offsetS); offset.current = offsetS;
@@ -559,6 +567,7 @@ export function useTxPlayer(url: string | null, available: boolean, rows: Row[],
   }));
   useEffect(() => { ctl.use(url); }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { window.clearTimeout(later.current); ctl.close(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => onTap(() => { if (audio.current) unlockSound(audio.current); }), []);
   const lastEnd = rows.length ? rows[rows.length - 1].words[rows[rows.length - 1].words.length - 1]?.end ?? rows[rows.length - 1].start + 4 : 0;
   const windowed = offsetS > 0 || (lenS != null && ready && audio.current != null && Number.isFinite(audio.current.duration) && audio.current.duration > lenS + 1);
   const dur = (!windowed && ready && audio.current && Number.isFinite(audio.current.duration) && audio.current.duration) || lenS || lastEnd || 1;
@@ -646,8 +655,11 @@ export function useTxPlayer(url: string | null, available: boolean, rows: Row[],
     if (!a) return null;
     if (a.currentTime < offset.current) a.currentTime = offset.current;
     const mute = (m: boolean) => { mutedRef.current = m; sound(a); setMuted(m); };
-    try { mute(false); await a.play(); return true; } catch (e) {
-      if ((e as { name?: string } | null)?.name !== 'NotAllowedError') return null;
+    await null;
+    if (!silenced.current || await soundAllowed()) {
+      try { mute(false); await a.play(); return true; } catch (e) {
+        if (!refusedPlay(e)) return null;
+      }
     }
     try { mute(true); await a.play(); return false; } catch { return null; }
   };
@@ -666,7 +678,7 @@ export function useTxPlayer(url: string | null, available: boolean, rows: Row[],
     engaged: playing || t > 0,
     prev: () => seekRow(idx - 1), next: () => seekRow(idx + 1), hold, release,
     error, clearError: () => setError(null), has: available, edgeWait, preparing: buffering,
-    wordSync: true,
+    wordSync: true, refused,
     pause: () => { setWait(false); ctl.pause(); },
     setVolume: (v: number) => { volume.current = v; if (audio.current) sound(audio.current); },
     silence: (on: boolean) => { silenced.current = on; if (audio.current) sound(audio.current); },

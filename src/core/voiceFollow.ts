@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CLIP_RETRIES, CLIP_STARTING_MS, checkClip, clipStep, type ClipCheck } from './voiceRetry';
 import { ClipPrefetch } from './clipPrefetch';
-import { giveVoiceAudio, takeVoiceAudio } from './primeAudio';
+import { onTap } from './audio';
+import { giveVoiceAudio, primeAudio, refusedPlay, takeVoiceAudio } from './primeAudio';
 
 export interface FollowWord { start: number; end: number; text?: string }
 export interface FollowLine { sid: number; start: number; end: number; words?: readonly FollowWord[] }
@@ -257,7 +258,7 @@ export function playsOut(o: { playing: boolean; atEnd: boolean; speaking: boolea
   return !o.playing && o.atEnd && o.speaking;
 }
 
-export function useVoiceFollow(o: { on: boolean; lines: readonly FollowLine[]; clips: readonly (FollowClip & { sentenceId: number })[]; t: number; playing: boolean; muted: boolean; times?: FollowTimes; original?: ReadonlySet<number>; atEnd?: boolean }): FollowState {
+export function useVoiceFollow(o: { on: boolean; lines: readonly FollowLine[]; clips: readonly (FollowClip & { sentenceId: number })[]; t: number; playing: boolean; muted: boolean; times?: FollowTimes; original?: ReadonlySet<number>; atEnd?: boolean; onBlocked?: () => void }): FollowState {
   const lens = useRef(new Map<string, number>());
   const [lenN, setLenN] = useState(0);
   const bySid = useMemo(() => {
@@ -302,6 +303,13 @@ export function useVoiceFollow(o: { on: boolean; lines: readonly FollowLine[]; c
     return a;
   };
   const stopCurrent = () => { cur.current?.el.pause(); cur.current = null; };
+  const onBlocked = useRef(o.onBlocked); onBlocked.current = o.onBlocked;
+  const refused = (e: unknown) => { if (refusedPlay(e) && !document.hidden) onBlocked.current?.(); };
+  const tappable = o.on || o.playing;
+  useEffect(() => {
+    if (!tappable) return;
+    return onTap(() => primeAudio());
+  }, [tappable]);
   useEffect(() => { retry.revive(); return () => { retry.dispose(); preRef.current?.clear(); for (const a of cache.current.values()) giveVoiceAudio(a); cache.current.clear(); cur.current = null; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (o.playing) retry.resume(); }, [o.playing]); // eslint-disable-line react-hooks/exhaustive-deps
   const listed = o.clips.map((c) => `${c.sentenceId}:${c.src}:${c.durationS ?? ''}`).join('|');
@@ -354,7 +362,7 @@ export function useVoiceFollow(o: { on: boolean; lines: readonly FollowLine[]; c
       if (jumped) { c.t = o.t; c.at = want.offset; }
       const expect = c.at + (o.t - c.t);
       if (!c.el.ended && Math.abs(c.el.currentTime - expect) > FOLLOW_DRIFT_S) { try { c.el.currentTime = expect; } catch { } }
-      if (c.el.paused && !c.el.ended) void c.el.play().catch(() => {});
+      if (c.el.paused && !c.el.ended) void c.el.play().catch(refused);
       return;
     }
     c?.el.pause();
@@ -362,7 +370,7 @@ export function useVoiceFollow(o: { on: boolean; lines: readonly FollowLine[]; c
     a.muted = o.muted;
     try { a.currentTime = want.offset; } catch { }
     cur.current = { src: want.src, sid: want.sid, el: a, t: o.t, at: want.offset, last: o.t };
-    void a.play().catch(() => {});
+    void a.play().catch(refused);
   }, [o.on, o.t, o.playing, o.muted, o.lines, bySid, o.original, o.atEnd, nudge]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const c = cur.current;

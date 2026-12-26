@@ -154,3 +154,17 @@ test('whether a track is sealed comes from the transcription and its pushes; wit
   assert.equal(trackSealed(media, new Set(), 'background'), false, 'listed but not sealed yet: not asked for');
   assert.equal(trackSealed(media, new Set(), 'delivery'), true);
 });
+
+test('a separated track the browser refuses to play says so, so the recording itself stays audible, and says when it plays again', async () => {
+  let allow = false;
+  const a = { currentTime: 0, paused: true, muted: false, pause() { this.paused = true; }, play() { if (!allow) return Promise.reject(Object.assign(new Error('no tap'), { name: 'NotAllowedError' })); this.paused = false; return Promise.resolve(); } };
+  const said: boolean[] = [];
+  const step = async (t: number) => { followBed(a, { t, playing: true, muted: false }, (ok) => said.push(ok)); await new Promise((r) => setTimeout(r, 0)); };
+  await step(3);
+  await step(3.1);
+  allow = true;
+  await step(3.2);
+  await step(3.3);
+  assert.deepEqual(said, [false, false, true]);
+  assert.equal(a.paused, false);
+});

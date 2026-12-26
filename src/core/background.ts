@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { onTap, unlockPaused } from './audio';
+import { refusedPlay } from './primeAudio';
 
 export type BedState = 'off' | 'making' | 'ready' | 'unavailable';
 
@@ -12,11 +14,11 @@ export interface BedMedia {
   pause: () => void;
 }
 
-export function followBed(a: BedMedia, want: { t: number; playing: boolean; muted: boolean }): void {
+export function followBed(a: BedMedia, want: { t: number; playing: boolean; muted: boolean }, plays?: (ok: boolean) => void): void {
   a.muted = want.muted;
   if (Math.abs(a.currentTime - want.t) > BED_DRIFT_S) a.currentTime = Math.max(0, want.t);
   if (want.playing) {
-    if (a.paused) void Promise.resolve(a.play()).catch(() => {});
+    if (a.paused) void Promise.resolve(a.play()).then(() => plays?.(true), (e) => { if (refusedPlay(e)) plays?.(false); });
   } else if (!a.paused) a.pause();
 }
 
@@ -147,6 +149,8 @@ export function useSeparatedTrack(url: string | null, want: Want, sealed?: boole
   const [state, setState] = useState<BedState>('off');
   const [parts, setParts] = useState<SepPart[]>([]);
   const [on, setOn] = useState(false);
+  const [refused, setRefused] = useState(false);
+  const plays = (ok: boolean) => setRefused(!ok);
   const full = useRef<HTMLAudioElement | null>(null);
   const els = useRef<[HTMLAudioElement | null, HTMLAudioElement | null]>([null, null]);
   const held = useRef<[number, number]>([NaN, NaN]);
@@ -186,11 +190,12 @@ export function useSeparatedTrack(url: string | null, want: Want, sealed?: boole
       held.current = [NaN, NaN];
     };
   }, [url, sealed]);
+  useEffect(() => (url ? onTap(() => { for (const a of [full.current, ...els.current]) if (a?.paused) unlockPaused(a); }) : undefined), [url]);
   useEffect(() => {
     const pauseParts = () => { for (const a of els.current) if (a && !a.paused) a.pause(); };
     if (state === 'ready' && full.current) {
       pauseParts();
-      followBed(full.current, want);
+      followBed(full.current, want, plays);
       setOn(true);
       return;
     }
@@ -208,10 +213,10 @@ export function useSeparatedTrack(url: string | null, want: Want, sealed?: boole
     const a = els.current[plan.play]!;
     const other = els.current[(1 - plan.play) as 0 | 1];
     if (other && !other.paused) other.pause();
-    followBed(a, { ...want, t: want.t - parts[i].startS });
+    followBed(a, { ...want, t: want.t - parts[i].startS }, plays);
     setOn(!want.playing || a.readyState >= 3);
   }, [state, parts, want.t, want.playing, want.muted]); // eslint-disable-line react-hooks/exhaustive-deps
-  return { state, on, untilS: state === 'ready' ? Infinity : parts.length ? parts[parts.length - 1].endS : 0 };
+  return { state, on: on && !refused, untilS: state === 'ready' ? Infinity : parts.length ? parts[parts.length - 1].endS : 0 };
 }
 
 export function useBackgroundBed(url: string | null, want: Want, sealed?: boolean): BedState {
