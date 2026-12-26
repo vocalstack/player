@@ -474,14 +474,17 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   const playerRef = useRef(player); playerRef.current = player;
   const heardRef = useRef<(ReadPos & { sid: number }) | null>(null); heardRef.current = heardAt;
   const placeKey = `${askLang ?? ''}|${voice.on ? 'voice' : 'source'}`;
-  const placeRef = useRef({ key: placeKey, idx: 0, t: 0, playing: false, until: 0 });
+  const placeRef = useRef({ key: placeKey, idx: 0, t: 0, playing: false, until: 0, led: false });
+  const placeable = rows.length > 0 || lenS != null;
   useEffect(() => {
     const at = placeRef.current;
     if (at.key !== placeKey) { at.key = placeKey; at.until = Date.now() + 15000; }
-    if (videoLed) return;
+    if (videoLed) { at.led = true; at.idx = player.idx; at.t = player.t; at.playing = false; return; }
+    if (at.led) at.until = Infinity;
     if (!at.until) { at.idx = player.idx; at.t = player.t; at.playing = player.playing; return; }
     if (Date.now() > at.until) { at.until = 0; return; }
-    if (!player.has || voice.relang) return;
+    if (!player.has || !placeable || (voice.relang && !at.led)) return;
+    at.led = false;
     at.until = 0;
     if (Math.abs(player.t - at.t) > 0.5) { if (player.seekFrac && player.dur > 0) player.seekFrac(at.t / player.dur); else player.seekRow(at.idx); }
     if (at.playing && !player.playing && mode === 'listen') { autoplayDone.current = true; player.toggle(); }
@@ -733,9 +736,11 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   const shareAtUrl = (t: number | null) => { if (props.shareUrl) return props.shareUrl(t); const u = new URL(window.location.href); if (t != null && t > 0) u.searchParams.set('t', String(t)); else u.searchParams.delete('t'); return u.href; };
   const startAt = useRef<number | null>(init.startAt);
   const startSeek = (t0: number) => {
+    placeRef.current.t = t0;
     if (player.seekFrac && player.dur > 0) { player.seekFrac(Math.min(1, t0 / player.dur)); return; }
     let i = 0;
     for (let k = 0; k < rows.length; k++) if (rows[k].start <= t0) i = k;
+    placeRef.current.idx = i;
     player.seekRow(i);
   };
   const startEarly = useRef(false);
@@ -747,7 +752,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   }, [player.has, rows.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const t0 = startAt.current;
-    if (t0 == null || !player.playing) return;
+    if (t0 == null || !player.playing || !placeable) return;
     startAt.current = null;
     if (Math.abs(player.t - t0) > 2) startSeek(t0);
   }, [player.playing]); // eslint-disable-line react-hooks/exhaustive-deps
