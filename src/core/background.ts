@@ -228,3 +228,11 @@ export function trackSealed(media: readonly { kind?: unknown; state?: unknown }[
   if (!media) return undefined;
   return media.some((m) => m.kind === kind && m.state === 'sealed');
 }
+
+export function nothingTranscribed(m: { state: string; segments: { size: number }; sentences: { size: number } }): boolean {
+  return m.state === 'finalized' && m.segments.size === 0 && m.sentences.size === 0;
+}
+
+export function shownBed(state: BedState, sealed: boolean | undefined, silent: boolean): BedState {
+  return state === 'making' && silent && sealed !== true ? 'unavailable' : state;
+}

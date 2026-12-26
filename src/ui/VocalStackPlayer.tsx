@@ -22,7 +22,7 @@ import { siteOf } from '../core/sites';
 import { SiteIcon } from './SiteIcon';
 import { loomSetup } from '../core/loomStream';
 import { displayName, useYtTitle } from '../data/title';
-import { bedNote, hostRemovesBackground, originalSound, REMOVE_BG_LABEL, removeBgFromQuery, trackPlan, trackSealed, useBackgroundBed, useSeparatedTrack, withRemoveBg } from '../core/background';
+import { bedNote, hostRemovesBackground, nothingTranscribed, originalSound, REMOVE_BG_LABEL, removeBgFromQuery, shownBed, trackPlan, trackSealed, useBackgroundBed, useSeparatedTrack, withRemoveBg } from '../core/background';
 import { playbackClock, useVoiceFollow } from '../core/voiceFollow';
 import { versionLine } from '../core/playerVersion';
 import { holdsClock, softWaitOf } from '../core/voiceWait';
@@ -606,13 +606,16 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   const plan = trackPlan(removeBg, voice.on, originalRow);
   const bedUrl = locked && trackPlan(removeBg, voice.on).bed && canDownload && !!transcriptionId && (!running || !!audioUrl) ? backgroundAudioUrl(api.origin, transcriptionId, api.cred) : null;
   const txMedia = (txn as { media?: { kind?: unknown; state?: unknown }[] | null } | null)?.media;
-  const bed = useBackgroundBed(bedUrl, { t: pictureT(player, rows), playing: plan.bed && player.playing && !voiceHolds && !(player.timed && !!player.preparing), muted: player.muted }, trackSealed(txMedia, pushedSealed, 'background'));
-  const speechTrack = useSeparatedTrack(speechUrl, { t: pictureT(player, rows), playing: plan.speech && (!voice.on || timeline) && player.playing, muted: player.muted }, trackSealed(txMedia, pushedSealed, 'speech'));
+  const silent = nothingTranscribed(model);
+  const bedSealed = trackSealed(txMedia, pushedSealed, 'background');
+  const speechSealed = trackSealed(txMedia, pushedSealed, 'speech');
+  const bed = shownBed(useBackgroundBed(bedUrl, { t: pictureT(player, rows), playing: plan.bed && player.playing && !voiceHolds && !(player.timed && !!player.preparing), muted: player.muted }, bedSealed), bedSealed, silent);
+  const speechTrack = useSeparatedTrack(speechUrl, { t: pictureT(player, rows), playing: plan.speech && (!voice.on || timeline) && player.playing, muted: player.muted }, speechSealed);
   useEffect(() => { setSpeechState(speechTrack.state); }, [speechTrack.state]);
   const speechOver = !voice.on && speechTrack.on;
   const srcMuted = voice.on && timeline ? !follow.original || (removeBg && speechTrack.on) : speechOver;
   useEffect(() => { yt.setVideoSound(!(videoLed && srcMuted)); audioPlayer.silence?.(!videoLed && srcMuted); }, [srcMuted, videoLed, audioUrl]); // eslint-disable-line react-hooks/exhaustive-deps
-  const bgState = !canDownload ? 'unavailable' : voice.on ? bed : speechTrack.state;
+  const bgState = !canDownload ? 'unavailable' : voice.on ? bed : shownBed(speechTrack.state, speechSealed, silent);
   const speaking = speakOn && speakAvail && !!askLang;
   const audioSummary = !speaking ? (removeBg && bgState !== 'unavailable' ? 'Original speech, background removed' : 'Original sound') : [`Translated${voice.hasClone ? (cloning ? ', cloned voices' : ', synthetic voices') : ''}`, !removeBg && canDownload && bed !== 'unavailable' ? 'with background sound' : null].filter(Boolean).join(' ');
   const waitRetry = () => { if (waitState?.kind === 'translateFailed') { setLanguage(askLang); return; } autoplayDone.current = true; player.toggle(); };

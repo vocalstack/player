@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bedNote, bedRetryS, followBed, hostRemovesBackground, originalSound, partAt, partsOf, removeBgFromQuery, removeBgOf, slotsFor, trackPlan, withRemoveBg, type BedMedia, type SepPart } from '../src/core/background.ts';
+import { bedNote, bedRetryS, followBed, hostRemovesBackground, nothingTranscribed, originalSound, partAt, partsOf, removeBgFromQuery, removeBgOf, shownBed, slotsFor, trackPlan, withRemoveBg, type BedMedia, type SepPart } from '../src/core/background.ts';
 
 function media(t = 0, paused = true): BedMedia & { plays: number; pauses: number } {
   const m = {
@@ -153,6 +153,22 @@ test('whether a track is sealed comes from the transcription and its pushes; wit
   const media = [{ kind: 'delivery', state: 'sealed' }, { kind: 'background', state: 'uploading' }];
   assert.equal(trackSealed(media, new Set(), 'background'), false, 'listed but not sealed yet: not asked for');
   assert.equal(trackSealed(media, new Set(), 'delivery'), true);
+});
+
+test('a finished recording with nothing transcribed says its tracks are not available instead of separating forever', () => {
+  const line = new Map([[1, {}]]);
+  const none = new Map();
+  const silent = nothingTranscribed({ state: 'finalized', segments: none, sentences: none });
+  assert.equal(silent, true);
+  assert.equal(bedNote(true, shownBed('making', false, silent), 'video'), 'Not available for this video', 'listed media without the track');
+  assert.equal(shownBed('making', undefined, silent), 'unavailable', 'nothing known of its media');
+  assert.equal(shownBed('making', true, silent), 'making', 'an older one whose tracks were made still loads them');
+  assert.equal(shownBed('ready', true, silent), 'ready');
+  assert.equal(shownBed('off', false, silent), 'off', 'the switch is off: nothing to say');
+  for (const state of ['pending', 'live', 'paused', 'ended', 'processing']) assert.equal(nothingTranscribed({ state, segments: none, sentences: none }), false, `${state}: lines may still come`);
+  assert.equal(nothingTranscribed({ state: 'finalized', segments: line, sentences: none }), false);
+  assert.equal(nothingTranscribed({ state: 'finalized', segments: none, sentences: line }), false);
+  assert.equal(shownBed('making', false, false), 'making', 'with lines its tracks are still being made');
 });
 
 test('a separated track the browser refuses to play says so, so the recording itself stays audible, and says when it plays again', async () => {
