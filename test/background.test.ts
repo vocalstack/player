@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bedNote, bedRetryS, followBed, hostRemovesBackground, nothingTranscribed, originalSound, partAt, partsOf, removeBgFromQuery, removeBgOf, shownBed, slotsFor, trackPlan, withRemoveBg, type BedMedia, type SepPart } from '../src/core/background.ts';
+import { bedNote, bedRetryS, followBed, hostRemovesBackground, nothingTranscribed, originalSound, partAt, partsOf, removeBgFromQuery, removeBgOf, shownBed, slotsFor, trackLost, trackPlan, trackSealed, withRemoveBg, type BedMedia, type SepPart } from '../src/core/background.ts';
 
 function media(t = 0, paused = true): BedMedia & { plays: number; pauses: number } {
   const m = {
@@ -169,6 +169,21 @@ test('a finished recording with nothing transcribed says its tracks are not avai
   assert.equal(nothingTranscribed({ state: 'finalized', segments: line, sentences: none }), false);
   assert.equal(nothingTranscribed({ state: 'finalized', segments: none, sentences: line }), false);
   assert.equal(shownBed('making', false, false), 'making', 'with lines its tracks are still being made');
+});
+
+test('a finished recording whose tracks failed or were deleted says they are not available, until one is made after all', () => {
+  const media = (state: string) => [{ kind: 'delivery', state: 'sealed' }, { kind: 'background', state }, { kind: 'speech', state: 'sealed' }];
+  for (const state of ['failed', 'deleted']) {
+    assert.equal(trackLost(media(state), 'background', 'finalized'), true, state);
+    assert.equal(trackLost(media(state), 'speech', 'finalized'), false, 'each track for itself');
+    assert.equal(bedNote(true, shownBed('making', trackSealed(media(state), new Set(), 'background'), trackLost(media(state), 'background', 'finalized')), 'video'), 'Not available for this video');
+    assert.equal(shownBed('making', trackSealed(media(state), new Set(['background']), 'background'), trackLost(media(state), 'background', 'finalized')), 'making', 'made after all while the page is open: it loads');
+  }
+  for (const state of ['uploading', 'sealed']) assert.equal(trackLost(media(state), 'background', 'finalized'), false, state);
+  for (const state of ['pending', 'live', 'paused', 'ended', 'processing']) assert.equal(trackLost(media('failed'), 'background', state), false, `${state}: it is tried again once the recording is over`);
+  assert.equal(trackLost([{ kind: 'delivery', state: 'sealed' }], 'background', 'finalized'), false, 'not started yet');
+  assert.equal(trackLost(undefined, 'background', 'finalized'), false, 'nothing known of its media');
+  assert.equal(trackLost(null, 'background', 'finalized'), false);
 });
 
 test('a separated track the browser refuses to play says so, so the recording itself stays audible, and says when it plays again', async () => {

@@ -233,6 +233,10 @@ export function nothingTranscribed(m: { state: string; segments: { size: number 
   return m.state === 'finalized' && m.segments.size === 0 && m.sentences.size === 0;
 }
 
-export function shownBed(state: BedState, sealed: boolean | undefined, silent: boolean): BedState {
-  return state === 'making' && silent && sealed !== true ? 'unavailable' : state;
+export function trackLost(media: readonly { kind?: unknown; state?: unknown }[] | null | undefined, kind: string, recording: string): boolean {
+  return recording === 'finalized' && !!media?.some((m) => m.kind === kind && (m.state === 'failed' || m.state === 'deleted'));
+}
+
+export function shownBed(state: BedState, sealed: boolean | undefined, lost: boolean): BedState {
+  return state === 'making' && lost && sealed !== true ? 'unavailable' : state;
 }
