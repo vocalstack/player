@@ -227,7 +227,7 @@ export const VocalStackPlayer = forwardRef(function VocalStackPlayer(props: Voca
   return (
     <PlayerApiProvider value={api}>
       <div ref={root} className={`vsp${embed ? ' vsp--embed' : ''}${props.className ? ` ${props.className}` : ''}`} data-theme={(props.mode ?? 'video') === 'video' || props.dark ? 'dark' : 'light'} data-mode={(props.mode ?? 'video') === 'video' ? 'video' : 'transcript'}>
-        {empty ? <StartCard idle={idle} connect={connect} page={!embed} poster={props.poster ?? null} onPick={(l) => pickTyped(l)} onShare={async (code) => { try { await base.client.shareLinks.open(code); setCur({ id: code, token: null }); return true; } catch { return false; } }} /> : gate ? <SourceGate idle={idle} src={gateSrc!} ask={!typed} connect={connect} page={!embed} poster={props.poster ?? (typed ? typedPoster : null)} onClear={typed ? () => pickTyped(null) : undefined} /> : !cur.id ? <div className="vsp-gate" data-theme="dark"><span className="gfull__spin gfull__holdspin" aria-label="Loading" /></div> : error && !source ? <ErrorGate idle={idle} message={error.message} onRetry={reload} page={!embed} /> : <PlayerBody key={cur.id} {...props} poster={props.poster ?? typedPoster} initial={{ ...(props.initial ?? {}), ...idleChosen }} startMuted={idleMuted === true} handle={handle} id={cur.id} api={api} shared={source} gone={gone} loadError={error} reread={reload} desk={desk} dark={(props.mode ?? 'video') === 'video' || !!props.dark} onStarted={(st) => setCur({ id: st.transcriptionId, token: null, listen: { transcriptionId: st.transcriptionId, token: st.token } })} />}
+        {empty ? <StartCard idle={idle} connect={connect} page={!embed} poster={props.poster ?? null} onPick={(l) => pickTyped(l)} onShare={async (code) => { try { await base.client.shareLinks.open(code); setCur({ id: code, token: null }); return true; } catch { return false; } }} /> : gate ? <SourceGate idle={idle} src={gateSrc!} ask={!typed} connect={connect} page={!embed} poster={props.poster ?? (typed ? typedPoster : null)} onClear={typed ? () => pickTyped(null) : undefined} /> : !cur.id ? <div className="vsp-gate" data-theme="dark"><span className="gfull__spin gfull__holdspin" aria-label="Loading" /></div> : error && !source ? <ErrorGate idle={idle} message={error.message} onRetry={reload} page={!embed} /> : <PlayerBody key={cur.id} {...props} poster={props.poster ?? typedPoster} initial={{ ...(props.initial ?? {}), ...idleChosen }} startMuted={idleMuted === true} spoken={idlePrefs.spoken} handle={handle} id={cur.id} api={api} shared={source} gone={gone} loadError={error} reread={reload} desk={desk} dark={(props.mode ?? 'video') === 'video' || !!props.dark} onStarted={(st) => setCur({ id: st.transcriptionId, token: null, listen: { transcriptionId: st.transcriptionId, token: st.token } })} />}
       </div>
     </PlayerApiProvider>
   );
@@ -236,7 +236,7 @@ export const VocalStackPlayer = forwardRef(function VocalStackPlayer(props: Voca
 
 type PubTab = 'summary' | 'export';
 
-function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handle: { current: Omit<PlayerHandle, 'load' | 'clear'> | null }; api: PlayerApi; shared: LoadedSource | null; gone: boolean; loadError: ErrorLike | null; reread: () => void; desk: boolean; dark: boolean; onStarted: (s: Started) => void }) {
+function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; spoken?: string | null; handle: { current: Omit<PlayerHandle, 'load' | 'clear'> | null }; api: PlayerApi; shared: LoadedSource | null; gone: boolean; loadError: ErrorLike | null; reread: () => void; desk: boolean; dark: boolean; onStarted: (s: Started) => void }) {
   const { api, shared, gone, desk, dark } = props;
   const code = props.id ?? "";
   const init = useMemo(() => initialOf(props), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1001,7 +1001,7 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; handl
   const endShown = props.endCard !== false && atEnd && !endDismissed;
   useEffect(() => { if (endShown) { setSettings(false); voice.closePicker(); } }, [endShown]); // eslint-disable-line react-hooks/exhaustive-deps
   const endCard = endShown && (
-    <EndCard options={{ appUrl: props.appUrl, ...(props.endCard || {}) }} onStarted={props.onStarted} onClose={() => setEndDismissed(true)} onReplay={() => { setEndDismissed(true); autoplayDone.current = true; if (player.seekFrac) player.seekFrac(0); else player.seekRow(0); if (!player.playing) player.toggle(); }} />
+    <EndCard options={{ appUrl: props.appUrl, ...(props.endCard || {}) }} spoken={props.spoken} onStarted={props.onStarted} onClose={() => setEndDismissed(true)} onReplay={() => { setEndDismissed(true); autoplayDone.current = true; if (player.seekFrac) player.seekFrac(0); else player.seekRow(0); if (!player.playing) player.toggle(); }} />
   );
   const endPill = props.endCard !== false && atEnd && endDismissed && (
     <button type="button" className="vsp-endpill" onClick={(e) => { e.stopPropagation(); setEndDismissed(false); }}><Icon d={D.link} size={15} sw={1.8} />Transcribe a video</button>

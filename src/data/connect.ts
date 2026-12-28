@@ -11,7 +11,7 @@ function nonce(): string {
   return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export function openPopup(appUrl: string | undefined, ask: { url?: string; transcription?: string; ask?: boolean; connect?: boolean; tx?: { voices: 'cloned' | 'synthetic'; spoken: string | null; speakers: 'auto' | 'on' | 'off' } }, onStatus?: (s: PopupStatus) => void): Promise<Started | 'connected' | null> {
+export function openPopup(appUrl: string | undefined, ask: { url?: string; transcription?: string; ask?: boolean; connect?: boolean; spoken?: string | null; tx?: { voices: 'cloned' | 'synthetic'; spoken: string | null; speakers: 'auto' | 'on' | 'off' } }, onStatus?: (s: PopupStatus) => void): Promise<Started | 'connected' | null> {
   const app = new URL(appUrl ?? DEFAULT_APP);
   const n = nonce();
   const u = new URL(PATH, app);
@@ -25,6 +25,7 @@ export function openPopup(appUrl: string | undefined, ask: { url?: string; trans
     if (ask.tx.spoken) u.searchParams.set('spoken', ask.tx.spoken);
     u.searchParams.set('labels', ask.tx.speakers);
   }
+  if (ask.url && !ask.tx && ask.spoken) u.searchParams.set('spoken', ask.spoken);
   u.searchParams.set('origin', window.location.origin);
   u.searchParams.set('nonce', n);
   const w = 480, h = 640;
@@ -54,8 +55,8 @@ export function openPopup(appUrl: string | undefined, ask: { url?: string; trans
   });
 }
 
-export async function startFromEmbed(appUrl: string | undefined, url: string, onStatus?: (s: PopupStatus) => void): Promise<Started | null> {
-  const r = await openPopup(appUrl, { url }, onStatus);
+export async function startFromEmbed(appUrl: string | undefined, url: string, onStatus?: (s: PopupStatus) => void, spoken?: string | null): Promise<Started | null> {
+  const r = await openPopup(appUrl, { url, spoken }, onStatus);
   return r === 'connected' ? null : r;
 }
 

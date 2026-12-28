@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { D, Icon, Mark, Spinner } from '../ds/Icons';
 import { startFromEmbed, type PopupStatus, type Started } from '../data/connect';
+import { spokenOf } from '../core/spokenStart';
+import { useSpokenStart } from '../data/spoken';
 
 export interface EndCardOptions {
   appUrl?: string;
@@ -19,7 +21,8 @@ const STATUS: Record<PopupStatus, string> = {
 
 const LINK = /^(https?:\/\/)?([\w-]+\.)+[a-z]{2,}(\/\S*)?$/i;
 
-export function EndCard({ options, onStarted, onReplay, onClose }: { options: EndCardOptions; onStarted: (s: Started) => void; onReplay: () => void; onClose: () => void }) {
+export function EndCard({ options, spoken, onStarted, onReplay, onClose }: { options: EndCardOptions; spoken?: string | null; onStarted: (s: Started) => void; onReplay: () => void; onClose: () => void }) {
+  const [spokenStart] = useSpokenStart();
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -36,7 +39,7 @@ export function EndCard({ options, onStarted, onReplay, onClose }: { options: En
     setBusy(true);
     setErr(null);
     try {
-      const s = await startFromEmbed(options.appUrl, /^https?:\/\//i.test(clean) ? clean : `https://${clean}`, setStatus);
+      const s = await startFromEmbed(options.appUrl, /^https?:\/\//i.test(clean) ? clean : `https://${clean}`, setStatus, spokenOf(spoken, spokenStart));
       if (s) onStarted(s);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Something went wrong. Please try again.');

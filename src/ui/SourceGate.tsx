@@ -7,6 +7,8 @@ import { FullVideo, type PlayerPos, type PlayerTransport } from './full';
 import { useDesk } from './useDesk';
 import { hasCloneConsent, useIdleControls, type IdlePrefs } from './IdleSettings';
 import { shareLink } from './shared';
+import { spokenOf } from '../core/spokenStart';
+import { useSpokenStart } from '../data/spoken';
 import { shareCodeOf } from '../core/share';
 import { dashboardTxOf } from '../core/dashboard';
 import { ProviderGrid } from './Providers';
@@ -30,8 +32,8 @@ export function hostOf(src: string): string {
 
 export interface TxChoice { voices: 'cloned' | 'synthetic'; spoken: string | null; speakers: 'auto' | 'on' | 'off' }
 
-export function txChoiceOf(p: IdlePrefs): TxChoice {
-  return { voices: p.voices === 'cloned' && hasCloneConsent() ? 'cloned' : 'synthetic', spoken: p.spoken, speakers: p.speakers };
+export function txChoiceOf(p: IdlePrefs, spokenStart: string): TxChoice {
+  return { voices: p.voices === 'cloned' && hasCloneConsent() ? 'cloned' : 'synthetic', spoken: spokenOf(p.spoken, spokenStart), speakers: p.speakers };
 }
 
 export interface Connect {
@@ -128,8 +130,9 @@ function ConnectButton({ connect, onClick, label }: { connect: Connect; onClick:
 
 export function SourceGate({ idle, src, ask, connect, page, poster = null, onClear }: { idle: IdleState; src: string; ask: boolean; connect: Connect; page: boolean; poster?: string | null; onClear?: () => void }) {
   const p = idle.prefs;
+  const [spokenStart] = useSpokenStart();
   const tx = connect.txOf(src);
-  const go = () => (tx ? connect.open(tx) : connect.start(src, ask, txChoiceOf(p)));
+  const go = () => (tx ? connect.open(tx) : connect.start(src, ask, txChoiceOf(p, spokenStart)));
   const what = tx ? 'your VocalStack transcription' : hostOf(src);
   return (
     <IdlePlayer idle={idle} poster={poster} src={tx ? null : src} title={tx ? 'VocalStack' : hostOf(src)} page={page} onAct={go} pre>

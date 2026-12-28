@@ -6,6 +6,10 @@ import { useLanguages } from '../data/transcript';
 import { pickerLanguages, useRecentLangs } from '../data/prefs';
 import { REMOVE_BG_LABEL } from '../core/background';
 import { langMeta } from './shared';
+import { LabelsInfo } from './SettingInfo';
+import { SpokenChoice } from './SpokenChoice';
+import { spokenOf } from '../core/spokenStart';
+import { useSpokenStart } from '../data/spoken';
 import { versionLine } from '../core/playerVersion';
 
 export interface IdlePrefs {
@@ -17,7 +21,7 @@ export interface IdlePrefs {
   voices: 'cloned' | 'synthetic';
   removeBackground: boolean;
   muted: boolean;
-  spoken: string | null;
+  spoken?: string | null;
   speakers: 'auto' | 'on' | 'off';
 }
 
@@ -51,11 +55,14 @@ export function CloneToggle({ on, onChange }: { on: boolean; onChange: (on: bool
 
 const HINT_CODES = ['es', 'fr', 'ro', 'ja', 'pt'];
 
-export const IDLE_DEFAULTS: IdlePrefs = { lang: null, subtitles: true, speakerLabels: false, wordHighlight: true, translateAudio: true, voices: 'synthetic', removeBackground: false, muted: false, spoken: null, speakers: 'off' };
+export const IDLE_DEFAULTS: IdlePrefs = { lang: null, subtitles: true, speakerLabels: false, wordHighlight: true, translateAudio: true, voices: 'synthetic', removeBackground: false, muted: false, speakers: 'off' };
 
 type Page = 'main' | 'subs' | 'audio' | 'tx' | 'lang';
 
 export function useIdleControls(prefs: IdlePrefs, set: (p: Partial<IdlePrefs>) => void, pre = false) {
+  const [spokenStart, keepSpoken] = useSpokenStart();
+  const spoken = spokenOf(prefs.spoken, spokenStart);
+  const pickSpoken = (c: string | null) => { set({ spoken: c }); if (c) keepSpoken(c); };
   const langs = useLanguages();
   const [recent, pushRecent] = useRecentLangs();
   const [sheet, setSheet] = useState<'settings' | 'lang' | 'spoken' | null>(null);
@@ -66,9 +73,12 @@ export function useIdleControls(prefs: IdlePrefs, set: (p: Partial<IdlePrefs>) =
   const list = useLanguageList({ open: sheet === 'lang' || (sheet === 'settings' && page === 'lang'), onClose: () => (sheet === 'settings' ? setPage('main') : setSheet(null)), value: prefs.lang, onSelect: pick, languages, none: 'Original', pinned: prefs.lang ? [prefs.lang] : [], recent });
   const close = () => { setSheet(null); setPage('main'); };
   const spokenLangs = useMemo(() => pickerLanguages(langs, 'transcription').map((l) => ({ ...l, voice: false })), [langs]);
-  const spokenMeta = langMeta(langs, prefs.spoken);
+  const spokenMeta = langMeta(langs, spoken);
+  const spokenKept = useRef(spoken);
+  if (spoken) spokenKept.current = spoken;
+  const spokenLang = spokenKept.current ?? spokenStart;
   const backToTx = () => { setPage('tx'); setSheet('settings'); };
-  const spokenList = useLanguageList({ open: sheet === 'spoken', onClose: backToTx, value: prefs.spoken, onSelect: (c: string | null) => set({ spoken: c }), languages: spokenLangs, none: 'Auto detect', noneNote: 'Each segment gets its own detected language', pinned: prefs.spoken ? [prefs.spoken] : [], recent: [] });
+  const spokenList = useLanguageList({ open: sheet === 'spoken', onClose: backToTx, value: spoken, onSelect: pickSpoken, languages: spokenLangs, none: 'Auto detect', noneNote: 'Each segment gets its own detected language', pinned: spoken ? [spoken] : [], recent: [] });
   const setVoices = (v: 'cloned' | 'synthetic') => {
     if (v === 'synthetic') { set({ voices: 'synthetic' }); return; }
     if (hasCloneConsent()) set({ voices: 'cloned', ...(prefs.speakers === 'off' ? { speakers: 'auto' as const } : null) });
@@ -77,7 +87,7 @@ export function useIdleControls(prefs: IdlePrefs, set: (p: Partial<IdlePrefs>) =
   const grant = () => { grantCloneConsent(); setAsking(false); set({ voices: 'cloned', ...(prefs.speakers === 'off' ? { speakers: 'auto' as const } : null) }); };
   const setSpeakers = (v: 'auto' | 'on' | 'off') => set({ speakers: v, ...(v === 'off' && prefs.voices === 'cloned' ? { voices: 'synthetic' as const } : null) });
   const cloning = prefs.voices === 'cloned' && hasCloneConsent();
-  const txSummary = [cloning ? 'Cloned voices' : 'Synthetic voices', prefs.spoken ? spokenMeta.label : 'Auto detect', prefs.speakers === 'off' ? 'No speaker labels' : prefs.speakers === 'on' ? 'Speaker labels' : 'Speaker labels when needed'].join(' · ');
+  const txSummary = [cloning ? 'Cloned voices' : 'Synthetic voices', spoken ? spokenMeta.label : 'Auto detect', prefs.speakers === 'off' ? 'No speaker labels' : prefs.speakers === 'on' ? 'Speaker labels' : 'Speaker labels when needed'].join(' · ');
   const flag = prefs.lang ? <span style={{ fontSize: 19, lineHeight: 1 }}>{meta.flag}</span> : <Icon d={D.langAuto} size={19} sw={1.7} />;
   const [asking, setAsking] = useState(false);
   const [hint, setHint] = useState(() => { try { return sessionStorage.getItem('vsp.langHint') !== 'false'; } catch { return true; } });
@@ -130,16 +140,16 @@ export function useIdleControls(prefs: IdlePrefs, set: (p: Partial<IdlePrefs>) =
     </span>
   );
   const body = { display: 'flex', flexDirection: 'column' as const, gap: 2, paddingBottom: 14 };
-  const row = (title: string, sub: string, ctl: React.ReactNode) => (
+  const row = (title: React.ReactNode, sub: string, ctl: React.ReactNode) => (
     <div className="srow"><div style={{ flex: 1, minWidth: 0 }}><div className="srow__t">{title}</div><div className="srow__s">{sub}</div></div>{ctl}</div>
   );
   const txBody = (
     <div style={body} className="vsp-txopts">
       {row('Voice cloning', cloning ? 'Every speaker sounds like themselves in every language' : 'Listeners hear a generic synthetic voice', <Switch<'synthetic' | 'cloned'> value={cloning ? 'cloned' : 'synthetic'} onChange={setVoices} size="sm" options={[{ value: 'synthetic', label: 'Synthetic' }, { value: 'cloned', label: 'Cloned' }]} />)}
       <div className="sdiv" />
-      {row('Spoken language', prefs.spoken ? `Everything is heard as ${spokenMeta.label}` : 'Each segment gets its own detected language', <Switch<'auto' | 'custom'> value={prefs.spoken ? 'custom' : 'auto'} onChange={(v) => (v === 'auto' ? set({ spoken: null }) : setSheet('spoken'))} size="sm" options={[{ value: 'auto', label: 'Auto detect' }, { value: 'custom', label: prefs.spoken ? `${spokenMeta.flag} ${spokenMeta.label}` : 'Custom' }]} />)}
+      <SpokenChoice label="Spoken language" langs={langs} value={spoken} lang={spokenLang} onChange={pickSpoken} openPicker={() => setSheet('spoken')} />
       <div className="sdiv" />
-      {row('Speaker labels', prefs.speakers === 'off' ? 'The transcript is plain text' : prefs.speakers === 'on' ? 'Each line is labelled with its speaker' : 'Labelled only when more than one person speaks', <Switch<'auto' | 'on' | 'off'> value={prefs.speakers} onChange={setSpeakers} size="sm" options={[{ value: 'auto', label: 'When needed' }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]} />)}
+      {row(<span className="vsp-spk__label">Speaker labels<LabelsInfo label="Speaker labels" /></span>, prefs.speakers === 'off' ? 'The transcript is plain text' : prefs.speakers === 'on' ? 'Each line is labelled with its speaker' : 'Labelled only when more than one person speaks', <Switch<'auto' | 'on' | 'off'> value={prefs.speakers} onChange={setSpeakers} size="sm" options={[{ value: 'auto', label: 'When needed' }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]} />)}
     </div>
   );
   const settingsBody = page === 'lang' ? list.list : page === 'tx' ? txBody : page === 'subs' ? (

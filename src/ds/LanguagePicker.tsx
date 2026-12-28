@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Sheet } from './Controls';
 import { D, Icon, Spinner } from './Icons';
+import { FEW_ROWS, searched } from '../core/langSearch';
 import { forgetRecentLang } from '../data/prefs';
 
 export interface PickerLanguage {
@@ -20,16 +21,12 @@ export function useLanguageList({ open, onClose, value, onSelect, languages, sea
   const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => { if (open) { setQ(''); setShowAll(false); setRefused(null); } }, [open]);
   const filtered = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    const list = needle
-      ? languages.filter((l) => l.label.toLowerCase().includes(needle) || l.native.toLowerCase().includes(needle) || l.code.toLowerCase().includes(needle))
-      : languages;
-    const ordered = [...list].sort((a, b) => {
+    const ordered = [...languages].sort((a, b) => {
       const pa = pinned.indexOf(a.code), pb = pinned.indexOf(b.code);
       if (pa !== -1 || pb !== -1) return (pa === -1 ? 999 : pa) - (pb === -1 ? 999 : pb);
       return a.label.localeCompare(b.label);
     });
-    return ordered;
+    return searched(ordered, q, (l) => [l.label, l.native], (l) => l.code);
   }, [languages, q, pinned]);
   const recents = useMemo(
     () => (q ? [] : recent.map((c) => filtered.find((l) => l.code === c)).filter((l): l is PickerLanguage => !!l).sort((a, b) => a.label.localeCompare(b.label))),
@@ -77,7 +74,7 @@ export function useLanguageList({ open, onClose, value, onSelect, languages, sea
     </div>
   );
   const list = (
-    <div className="vs-picker__list">
+    <div className={`vs-picker__list${q.trim() && filtered.length <= FEW_ROWS ? ' is-few' : ''}`}>
       {none && !q && (
         <button type="button" className="vs-picker__row" data-vs-original="" aria-selected={value === null} onClick={() => { onSelect(null); if (!keepOpen) onClose(); }}>
           <span className="vs-picker__flag"><Icon d={D.mic} size={19} sw={1.6} style={{ color: 'var(--vs-text-muted)' }} /></span>
