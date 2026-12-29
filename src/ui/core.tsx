@@ -17,7 +17,8 @@ import { refusedPlay, soundAllowed } from '../core/primeAudio';
 import { ClipQueue, newMediaElement, originalLines, readCursor, readsAllOriginal, voicedLines, VoiceNotStarted, type ReadPos, type VoiceClip } from '../core/voiceplayer';
 import { placePosition, snapPosition, type PlayPos } from '../core/playPosition';
 import { readingClock, useVoiceFollow } from '../core/voiceFollow';
-import { findCount, findMatches, matchAt, stepMatch } from '../core/find';
+import { findCount, findMatches, hitMarks, matchAt, stepMatch } from '../core/find';
+import { snug, wordGaps } from '../core/wordGaps';
 import { holdsClock, voiceWait, VOICE_WAIT_TITLE } from '../core/voiceWait';
 import { fromStream, toStream, type Gap } from '../core/streamTime';
 import { useHeld } from './wait';
@@ -1328,11 +1329,7 @@ export function useTxVoice({ transcriptionId, model, rows, lenS, ended, cred, la
   };
 }
 
-function hitParts(text: string, terms: string[]): React.ReactNode {
-  if (!terms.length) return text;
-  const low = text.toLowerCase();
-  const on = new Array<boolean>(text.length).fill(false);
-  for (const n of terms) for (let k = low.indexOf(n); k >= 0; k = low.indexOf(n, k + 1)) on.fill(true, k, k + n.length);
+function hitParts(text: string, on: boolean[]): React.ReactNode {
   if (!on.includes(true)) return text;
   const out: React.ReactNode[] = [];
   let a = 0;
@@ -1407,7 +1404,6 @@ const sameRow = (a: TxRowProps, b: TxRowProps) => {
 };
 
 const TxRow = memo(function TxRow({ arrives, model, next, r, i, on, held, t, clipPos, wordSync, playing, fixing, dim, hovered, warm, lang, translated, hitTerms: hitKey, applied, fixed, listener, desk, showLabels, marks, fixBadges, fixMode, wordHl, canSeekWord, has, act, unclearAs, tapUnclear }: TxRowProps) {
-  const hitTerms = hitKey ? hitKey.split(' ') : [];
   const unclear = unclearAs === 'closed';
   const onFixOpen = has.fixOpen ? act.fixOpen : undefined;
   const onWord = has.word ? act.word : undefined;
@@ -1428,6 +1424,8 @@ const TxRow = memo(function TxRow({ arrives, model, next, r, i, on, held, t, cli
   const gap = show === 'none';
   const alt = tr || pending;
   const words = useMemo(() => lineWords(next ? [r, next] : [r], 0, lang), [r, next, lang]);
+  const gaps = useMemo(() => wordGaps(words, r.text), [words, r.text]);
+  const hits = useMemo(() => (pending ? null : hitMarks(words, gaps, hitKey)), [pending, words, gaps, hitKey]);
   const spokenWord = held && !wordSync && clipPos ? readCursor(words.map((w) => ({ t: w.text, sp: ' ' })), clipPos) : null;
   if (unclearAs === 'hidden') return <div data-tx-row={i} data-sentence={r.sentenceId} style={{ height: 0, overflow: 'hidden' }} />;
   return (
@@ -1479,9 +1477,9 @@ const TxRow = memo(function TxRow({ arrives, model, next, r, i, on, held, t, cli
                 className="txw"
                 title={!has.tap ? undefined : onWord && !alt ? (fixMode ? 'Correct this word' : on ? (playing && canSeekWord ? 'Play from this word' : 'Play from this line') : 'Play from this line') : on ? '' : 'Play from this line'}
                 onClick={onWord && !alt ? (e) => { e.stopPropagation(); if (fixMode) { onWord(r, w); return; } if (playing && on) { act.seekWord(w); return; } act.playRow(i); } : undefined}
-                style={{ color: fg, opacity: ahead ? 0.45 : 1, fontWeight: 300, cursor: !has.tap ? 'default' : onWord && !alt ? (fixMode || !on || !playing || canSeekWord ? 'pointer' : 'default') : on ? 'default' : 'pointer', textShadow: at ? '0 0 2px currentColor, 0 0 4px currentColor' : 'none', textDecorationLine: dash || fx ? 'underline' : 'none', textDecorationStyle: fx ? 'solid' : 'dotted', textDecorationColor: fx ? 'var(--brand)' : half ?? 'currentColor', textDecorationThickness: dash || fx ? '1.5px' : undefined, textUnderlineOffset: dash || fx ? '3px' : undefined }}
-              >{pending ? w.text : hitParts(w.text, hitTerms)}</span>
-              <span style={{ whiteSpace: 'pre-wrap' }}> </span>
+                style={{ ...snug(gaps, j), color: fg, opacity: ahead ? 0.45 : 1, fontWeight: 300, cursor: !has.tap ? 'default' : onWord && !alt ? (fixMode || !on || !playing || canSeekWord ? 'pointer' : 'default') : on ? 'default' : 'pointer', textShadow: at ? '0 0 2px currentColor, 0 0 4px currentColor' : 'none', textDecorationLine: dash || fx ? 'underline' : 'none', textDecorationStyle: fx ? 'solid' : 'dotted', textDecorationColor: fx ? 'var(--brand)' : half ?? 'currentColor', textDecorationThickness: dash || fx ? '1.5px' : undefined, textUnderlineOffset: dash || fx ? '3px' : undefined }}
+              >{hits ? hitParts(w.text, hits[j]) : w.text}</span>
+              {j < words.length - 1 && !gaps[j] ? null : <span style={{ whiteSpace: 'pre-wrap' }}> </span>}
             </span>
           );
         })}

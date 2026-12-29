@@ -37,6 +37,7 @@ import { sameLang, rows as toRows, showLabels, speakerLabel, speakerLook } from 
 import { downloadVoiceTrack, exportTranscript, jobLengthS, linkFailure, progressOf, rowStatusOf, saveUrl, saveWhenReady, segsLabel, TX_FORMATS, type TxProgress } from '../data/tx';
 import { ytIdOf } from '../core/youtube';
 import { subtitleShown } from '../core/readalong';
+import { wordGaps } from '../core/wordGaps';
 import { fromStream, spanGaps, toStream } from '../core/streamTime';
 import { PlayerApiProvider, isFileSource, isLiveTranscription, isRtmp, useApi, useMediaToken, useSource, withMedia, type Listen, type PlayerApi, type PlayerSource as LoadedSource, type TokenSource } from '../data/context';
 import { SideFrame, SidePanels, useSideTabs } from './SideColumn';
@@ -757,7 +758,8 @@ function PlayerBody(props: VocalStackPlayerProps & { startMuted?: boolean; spoke
   const wordsOn = wordsPref ? wordsPref === 'on' : !locked || voice.on || !feedLang || feedLang === langCode;
   const subBy = subText ? shown : player;
   const subAt = wordsOn ? spokenWordOf(subBy, player.idx, subLine) : null;
-  const subWords = subLine.map((w, j) => ({ t: w.text, sp: j < subLine.length - 1 ? ' ' : '', dim: subAt != null && j > subAt }));
+  const subGaps = subRow ? wordGaps(subLine, subRow.text) : [];
+  const subWords = subLine.map((w, j) => ({ t: w.text, sp: subGaps[j], dim: subAt != null && j > subAt }));
   const labelsOn = labelsPref ? labelsPref === 'on' : locked ? false : showLabels(model, rows, txn?.settings);
   const settingsOut = { lang: askLang, subtitles: ccOn, speakerLabels: labelsOn, wordHighlight: wordsOn, translateAudio: speakOn, voices: cloning ? 'cloned' as const : 'synthetic' as const, removeBackground: removeBg };
   const settingsKey = JSON.stringify(settingsOut);

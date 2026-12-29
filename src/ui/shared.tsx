@@ -5,6 +5,7 @@ import type { Correction, LanguageLists, ExportFormat } from '@vocalstack/js-sdk
 import { Card, Eyebrow, IconButton, Sheet, Switch, Toggle, Tooltip } from '../ds/Controls';
 import { D, EqBars, Icon, PauseGlyph, PlayGlyph, Spinner } from '../ds/Icons';
 import { clock } from '../core/format';
+import { snug, wordGaps } from '../core/wordGaps';
 import { confClass, fixedSlots, lane, speakerInitial, speakerNumber, speakerLabel, speakerLook, speakerName, type Lane, type Model, type Row, type Word } from '../core/transcript';
 import { audioClipUrl, type MediaCred } from '../core/audio';
 import { comingLines, keepsPolling, KICK_GRACE_MS, kickRefused, listPollMs, readingInProgress } from '../core/voiceRetry';
@@ -333,8 +334,9 @@ export function TrText({ text, query, pos, warm }: { text: string; query?: strin
 }
 
 export function Words({ words, text, query, colour, tappable, tapAll = false, onWord, corrected, pos = null, warm = false, slots, listener = false, fixes = true }: { fixes?: boolean; slots?: Set<string>; listener?: boolean; words: Word[]; text: string; query?: string; colour: boolean; tappable?: boolean; tapAll?: boolean; onWord?: (w: Word) => void; corrected?: boolean; pos?: ReadPos | null; warm?: boolean }) {
+  const gaps = useMemo(() => wordGaps(words, text), [words, text]);
   const cursor = pos ? readCursor(words.length ? words.map((w) => ({ t: w.text, sp: ' ' })) : readTokens(text), pos) : null;
-  if (!words.length || (corrected && words.map((w) => w.text).join(' ') !== text)) {
+  if (!words.length || (corrected && words.map((w, i) => w.text + gaps[i]).join('') !== text)) {
     return <TrText text={text} query={query} pos={pos} warm={warm} />;
   }
   const q = (query ?? '').trim().toLowerCase().split(/\s+/).filter((t) => t.length > 1);
@@ -347,8 +349,8 @@ export function Words({ words, text, query, colour, tappable, tapAll = false, on
         const tap = tapAll || (tappable && cls !== '');
         return (
           <span key={`${w.seq}:${w.idx}`}>
-            {i > 0 ? ' ' : ''}
-            <span className={`w rw${cls ? ` w--${cls}` : ''}${hit ? ' w--hit' : ''}${tap ? ' w--tap' : ''}`} style={readStyle(i, cursor, warm, !!pos)} onClick={tap && onWord ? (e) => { e.stopPropagation(); onWord(w); } : undefined}>{w.text}</span>
+            {i > 0 ? gaps[i - 1] : ''}
+            <span className={`w rw${cls ? ` w--${cls}` : ''}${hit ? ' w--hit' : ''}${tap ? ' w--tap' : ''}`} style={{ ...readStyle(i, cursor, warm, !!pos), ...snug(gaps, i) }} onClick={tap && onWord ? (e) => { e.stopPropagation(); onWord(w); } : undefined}>{w.text}</span>
           </span>
         );
       })}

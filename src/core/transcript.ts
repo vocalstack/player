@@ -1,4 +1,5 @@
 import type { Correction, TranscriptSnapshot } from '@vocalstack/js-sdk';
+import { joinLines, reword } from './wordGaps';
 
 export function fixedSlots(corrections: Correction[]): Set<string> {
   const evs: { at: string; c: Correction; undo: boolean }[] = [];
@@ -377,15 +378,12 @@ export function applyFrame(m: Model, f: any, shown?: string | null): Model {
         break;
       }
       if (s && !s.corrected) {
-        s.text = f.text;
         if (f.speaker >= 0) s.speaker = f.speaker;
-        const parts = String(f.text).split(/\s+/).filter(Boolean);
         if (f.tail && f.tail.replaced <= s.words.length) {
           const kept = s.words.slice(0, s.words.length - f.tail.replaced);
           s.words = toWords(f.seq, [...kept, ...f.tail.words]);
-        } else if (parts.length === s.words.length) {
-          s.words = s.words.map((w, i) => ({ ...w, text: parts[i] }));
-        }
+          s.text = f.text;
+        } else Object.assign(s, reword(s.words, s.text, String(f.text)));
         if (f.scriptWords?.length) {
           const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
           const fixes = ((f.fixes ?? []) as { orig?: string; repl?: string; kind?: string }[]).filter((x) => String(x.kind ?? '').endsWith('script') && String(x.orig ?? '').trim());
@@ -443,11 +441,15 @@ export function applyFrame(m: Model, f: any, shown?: string | null): Model {
     case 'transcript.corrected': {
       const s = m.segments.get(f.seq);
       if (s) {
-        s.text = f.text;
         s.corrected = !f.reverted || s.corrected;
-        const parts = String(f.text).split(/\s+/).filter(Boolean);
-        if (Array.isArray((f as any).words)) s.words = toWords(f.seq, (f as any).words);
-        else if (parts.length === s.words.length) s.words = s.words.map((w, i) => ({ ...w, text: parts[i], prob: i === f.wordIdx ? 1 : w.prob }));
+        if (Array.isArray((f as any).words)) {
+          s.words = toWords(f.seq, (f as any).words);
+          s.text = f.text;
+        } else {
+          const said = reword(s.words, s.text, String(f.text));
+          s.text = said.text;
+          if (said.words !== s.words) s.words = said.words.map((w, i) => (i === f.wordIdx ? { ...w, prob: 1 } : w));
+        }
         s.translations = {};
       }
       if (typeof f.sentenceId === 'number') {
@@ -508,7 +510,7 @@ export function rows(m: Model): Row[] {
       ...s,
       words,
       ...(segs.length ? { end: Math.max(...segs.map((g) => g.end)) } : {}),
-      text: s.text || segs.map((g) => g.text).join(' '),
+      text: s.text || joinLines(segs.map((g) => g.text)),
       corrected: s.corrected || segs.some((g) => g.corrected),
       catchup: segs.some((g) => g.catchup),
       suppressed: s.suppressed || (segs.length > 0 && segs.every((g) => g.suppressed)),

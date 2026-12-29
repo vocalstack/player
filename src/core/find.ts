@@ -26,3 +26,22 @@ export function matchAt(rows: FindRow[], matches: number[], id: string | null): 
 export function findCount(at: number, total: number): string {
   return total > 0 ? `${Math.max(0, at) + 1} / ${total}` : '0 found';
 }
+
+export function hitMarks(words: readonly { text: string }[], gaps: readonly string[], key: string): boolean[][] | null {
+  const terms = key.split(' ').filter(Boolean);
+  if (!terms.length || !words.length) return null;
+  const low = (s: string) => {
+    const all = s.toLowerCase();
+    return all.length === s.length ? all : [...s].map((c) => c.toLowerCase().slice(0, c.length).padEnd(c.length)).join('');
+  };
+  const line = words.map((w, i) => low(w.text) + (gaps[i] ?? ''));
+  const all = line.join('');
+  const on = new Array<boolean>(all.length).fill(false);
+  for (const n of terms) for (let k = all.indexOf(n); k >= 0; k = all.indexOf(n, k + 1)) on.fill(true, k, k + n.length);
+  let at = 0;
+  return words.map((w, i) => {
+    const mine = on.slice(at, at + w.text.length);
+    at += line[i].length;
+    return mine;
+  });
+}
