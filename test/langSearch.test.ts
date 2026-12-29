@@ -19,3 +19,8 @@ test('accents and capitals do not matter, and nothing found is empty', () => {
   assert.deepEqual(find('zzz'), []);
   assert.equal(find('  ').length, L.length);
 });
+
+test('a language is found by its other names', () => {
+  const M = [['zh', 'Chinese', '中文'], ['yue', 'Cantonese', '粵語'], ['nl', 'Dutch', 'Nederlands'], ['fa', 'Persian', 'فارسی'], ['tl', 'Tagalog', 'Tagalog'], ['es', 'Spanish', 'Español']];
+  for (const [q, code] of [['Mandarin', 'zh'], ['普通话', 'zh'], ['廣東話', 'yue'], ['farsi', 'fa'], ['Filipino', 'tl'], ['castellano', 'es'], ['flemish', 'nl']]) assert.deepEqual(searched(M, q, (l) => [l[1], l[2]], (l) => l[0]).map((l) => l[0]), [code], q);
+});
